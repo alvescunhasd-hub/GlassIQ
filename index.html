@@ -252,11 +252,19 @@ const PROFILES_FACADE=[
   {ref:"034.2608",nom:"Meneau Reynaers ConceptWall 60 — 205 mm",type:"meneau",systeme:"REY_CW60",haut:205,Ix:748.08,Iy:89.79},
   {ref:"034.2609",nom:"Meneau Reynaers ConceptWall 60 — 226 mm",type:"meneau",systeme:"REY_CW60",haut:226,Ix:1020.39,Iy:99.94},
   {ref:"034.2610",nom:"Meneau Reynaers ConceptWall 60 — 247 mm",type:"meneau",systeme:"REY_CW60",haut:247,Ix:1520.25,Iy:120.9},
-  {ref:"034.2611",nom:"Meneau Reynaers ConceptWall 60 — 268 mm",type:"meneau",systeme:"REY_CW60",haut:268,Ix:1940.79,Iy:132.46}
+  {ref:"034.2611",nom:"Meneau Reynaers ConceptWall 60 — 268 mm",type:"meneau",systeme:"REY_CW60",haut:268,Ix:1940.79,Iy:132.46},
+  // Navarra façade N15 200 — catalogue général N15 200 (inerties en cm⁴ relevées page par page, 30/11/2026)
+  {ref:"n15 201",nom:"Montant Navarra N15 200 — 61 mm",type:"meneau",systeme:"NAV_N152",haut:61,Ix:18.568,Iy:12.517},
+  {ref:"n15 202",nom:"Montant Navarra N15 200 — 103 mm",type:"meneau",systeme:"NAV_N152",haut:103,Ix:77.64,Iy:21.529},
+  {ref:"n15 203",nom:"Montant Navarra N15 200 — 133 mm",type:"meneau",systeme:"NAV_N152",haut:133,Ix:164.029,Iy:27.977},
+  {ref:"n15 204",nom:"Montant Navarra N15 200 — 153 mm",type:"meneau",systeme:"NAV_N152",haut:153,Ix:319.94,Iy:37.296},
+  {ref:"n15 205",nom:"Montant Navarra N15 200 — 178 mm",type:"meneau",systeme:"NAV_N152",haut:178,Ix:477.746,Iy:43.06},
+  {ref:"n15 209",nom:"Montant Navarra N15 200 — 278 mm",type:"meneau",systeme:"NAV_N152",haut:278,Ix:2485.375,Iy:132.874},
+  {ref:"n15 209 + n15 271",nom:"Montant Navarra N15 200 — 278 mm + renfort n15 271",type:"meneau",systeme:"NAV_N152",haut:278,Ix:4378.808,Iy:150.623}
 ];
-const SYSTEMES_FLECHE={FW50:"Schüco FWS 50",FW60:"Schüco FWS 60",FW35PD:"Schüco FWS 35 PD",COR52:"Cortizo série 52 (TP / SG / TPH / TPV 52)",COR62:"Cortizo série 62 (TP / SG 62)",REY_CW50:"Reynaers ConceptWall 50 (CW 50 / SC / HI…)",REY_CW60:"Reynaers ConceptWall 60",AUTRE:"Autre fabricant (Ix saisie)"};
+const SYSTEMES_FLECHE={FW50:"Schüco FWS 50",FW60:"Schüco FWS 60",FW35PD:"Schüco FWS 35 PD",COR52:"Cortizo série 52 (TP / SG / TPH / TPV 52)",COR62:"Cortizo série 62 (TP / SG 62)",REY_CW50:"Reynaers ConceptWall 50 (CW 50 / SC / HI…)",REY_CW60:"Reynaers ConceptWall 60",NAV_N152:"Navarra façade N15 200",AUTRE:"Autre fabricant (Ix saisie)"};
 // Système de la page flèche déduit du système retenu (id base) — sinon du libellé de gamme
-const FLECHE_PAR_SYSID={fws50:"FW50",fws60:"FW60",cor_tp52:"COR52",cor_sg52:"COR52",cor_tph52:"COR52",cor_tpv52:"COR52",cor_tp62:"COR62",cor_sg62:"COR62",rey_cw50:"REY_CW50",rey_cw50sc:"REY_CW50"};
+const FLECHE_PAR_SYSID={fws50:"FW50",fws60:"FW60",cor_tp52:"COR52",cor_sg52:"COR52",cor_tph52:"COR52",cor_tpv52:"COR52",cor_tp62:"COR62",cor_sg62:"COR62",rey_cw50:"REY_CW50",rey_cw50sc:"REY_CW50",nav_n15200:"NAV_N152"};
 // ── TRAVERSES DE FAÇADE (ajout 25/11/2026) ─────────────────────────────────
 // Ix = flexion sous le vent (perpendiculaire à la façade) ; Iy = flexion verticale sous le
 // poids du vitrage posé sur 2 cales. Sources : Schüco Catalogue général 2-1 « Façade FWS »
@@ -318,9 +326,14 @@ const PROFILES_TRAVERSE=[
   {ref:"034.1626",nom:"Traverse Reynaers CW 60 — 162,35 mm",systeme:"REY_CW60",haut:162.35,Ix:343.07,Iy:71.74},
   {ref:"034.1627",nom:"Traverse Reynaers CW 60 — 183,35 mm",systeme:"REY_CW60",haut:183.35,Ix:474.48,Iy:80.42},
   {ref:"034.1628",nom:"Traverse Reynaers CW 60 — 204,35 mm",systeme:"REY_CW60",haut:204.35,Ix:631.02,Iy:89.11},
-  {ref:"034.1629",nom:"Traverse Reynaers CW 60 — 225,45 mm",systeme:"REY_CW60",haut:225.45,Ix:871.99,Iy:111.16}
+  {ref:"034.1629",nom:"Traverse Reynaers CW 60 — 225,45 mm",systeme:"REY_CW60",haut:225.45,Ix:871.99,Iy:111.16},
+  // Navarra façade N15 200 — catalogue général N15 200 (30/11/2026)
+  {ref:"n15 211",nom:"Traverse Navarra N15 200 — 60 mm",systeme:"NAV_N152",haut:60,Ix:16.246,Iy:12.067},
+  {ref:"n15 212",nom:"Traverse Navarra N15 200 — 102 mm",systeme:"NAV_N152",haut:102,Ix:72.561,Iy:20.852},
+  {ref:"n15 213",nom:"Traverse Navarra N15 200 — 132 mm",systeme:"NAV_N152",haut:132,Ix:156.412,Iy:29.472},
+  {ref:"n15 214",nom:"Traverse Navarra N15 200 — 177 mm",systeme:"NAV_N152",haut:177,Ix:346.46,Iy:39.846}
 ];
-const SYSTEMES_TRAVERSE={FW50:"Schüco FWS 50",FW60:"Schüco FWS 60",REY_CW50:"Reynaers ConceptWall 50",REY_CW60:"Reynaers ConceptWall 60",AUTRE:"Autre fabricant (Ix et Iy saisies)"};
+const SYSTEMES_TRAVERSE={FW50:"Schüco FWS 50",FW60:"Schüco FWS 60",REY_CW50:"Reynaers ConceptWall 50",REY_CW60:"Reynaers ConceptWall 60",NAV_N152:"Navarra façade N15 200",AUTRE:"Autre fabricant (Ix et Iy saisies)"};
 const G_PESANTEUR=9.81;
 // Flèche à mi-portée d'une poutre sur 2 appuis chargée par 2 charges P/2 symétriques à la
 // distance a des appuis (vitrage posé sur 2 cales) : f = (P/2)·a·(3L² − 4a²) / (24·E·I).
@@ -2571,6 +2584,158 @@ const INITIAL_DB={systemes:[
    thermique:[],
    chocs:"E5 / I5 selon NF EN 14019",
    note:"Pas d'Avis Technique façade en vigueur trouvé (dernier AT VISS-FAÇADE 2.1/08-1323_V1.1 annulé le 15/07/2022 ; VISS TV 1S 02/12-1501 périmé) : essais CE (NF EN 13830) uniquement — à valider pour un chantier en France. Façade entièrement vitrée VISS SG (ETA 13/0015 selon ETAG 002) et VISS Semi SG ; sécurité mécanique des vitres sans collage obligatoire (VARIO DZ / S-FOR ou VARIO II) ; verre isolant double ou triple 30 à 70 mm ; vitrages jusqu'à 2,5 × 5 m ; Uf dès 0,84 W/m²K ; TRAV / AbP catégorie A. Poids de remplissage max non indiqué. N'apparaît pas dans le comparateur (pas de PV acoustique)."},
+  // ── NAVARRA (ajout 30/11/2026) — relevé des fiches técnicas publiques navarraaluminio.com
+  // (gammes à rupture de pont thermique), lues page par page. Détail et sources : doc projet
+  // « releves-navarra-2026-11 ». Pas de DTA France : essais CE uniquement. Les dimensions et
+  // poids maxi sont dans le catalogue technique Navarra (non public) : domaine d'emploi non saisi.
+  // Vitrage « jusqu'à X mm » : épaisseur mini non communiquée → 0 saisi (pas de contrôle du mini).
+  {id:"nav_n19300",nom:"N19 300",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:66,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Fenêtre OB 2 vtx",dims:"1295x1495",A:"A4",E:"E2100",V:"C5",rapport:"CXL 162/25 (ON 2211)",date:"2025"}],
+   thermique:[{ug:1.0,config:"Fenêtre OB 1 vtl 1.23x1.48 (fiche Navarra rév. 4)",uw:1.4},{ug:1.0,config:"Porte-fenêtre OB 2 vtx 1.48x2.18 (fiche Navarra rév. 4)",uw:1.4}],
+   perf_annoncees:[{label:"Acoustique",valeur:"Rw(C;Ctr) 44(-1;-4) dB — OB 2 vtx 1230 × 1480, vitrage Rw 52(-3;-8) (ACL120/26 et ACL123/26, ON 2211) — composition non communiquée"},{label:"Uf",valeur:"2,1 W/m²K"},{label:"Vitrage",valeur:"jusqu'à 66 mm (ouvrants) · 58 mm (fixes)"},{label:"Profondeur",valeur:"70 mm dormant · 82 mm ouvrant"}],
+   perf_source:"Fiche técnica Navarra N19 300 (rév. 4, 04/09/2026)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public), domaine d'emploi non saisi. PV acoustique sans composition de vitrage : n'apparaît pas dans le comparateur."},
+  {id:"nav_n19200",nom:"N19 200",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:56,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Fenêtre OB 2 vtx",dims:"1295x1495",A:"A4",E:"E900",V:"C5",rapport:"CXL 043/25",date:"2025"}],
+   thermique:[{ug:1.0,config:"Fenêtre OB 1 vtl 1.23x1.48 (fiche Navarra rév. 3)",uw:1.5},{ug:1.0,config:"Porte-fenêtre OB 2 vtx 1.48x2.18 (fiche Navarra rév. 3)",uw:1.6}],
+   perf_annoncees:[{label:"Acoustique",valeur:"Rw(C;Ctr) 44(-1;-4) dB — OB 2 vtx 1230 × 1480, vitrage Rw 50(-2;-8) (ACL119/26 et ACL122/26) — composition non communiquée"},{label:"Uf",valeur:"2,5 W/m²K (1 vtl) · 2,6 W/m²K (2 vtx)"},{label:"Vitrage",valeur:"jusqu'à 56 mm (ouvrants) · 48 mm (fixes)"},{label:"Profondeur",valeur:"60 mm dormant · 72 mm ouvrant"}],
+   perf_source:"Fiche técnica Navarra N19 200 (rév. 3, 04/09/2026)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public), domaine d'emploi non saisi. PV acoustique sans composition de vitrage : n'apparaît pas dans le comparateur."},
+  {id:"nav_n18200",nom:"N18 200",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:54,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Fenêtre OB 1 vtl + fixe",dims:"2100x2100",A:"A4",E:"E1350",V:"C5",rapport:"CXL 044/16",date:"2016"},{chassis:"Porte-fenêtre OB 2 vtx",dims:"2000x2200",A:"A4",E:"E900",V:"C5",rapport:"CXL 062/18",date:"2018"}],
+   thermique:[{ug:1.1,config:"Fenêtre OB 1 vtl + fixe 2.10x2.10 (CXL 038/16)",uw:1.64}],
+   perf_annoncees:[{label:"Uw",valeur:"OB 2 vtx 1480 × 2180 : 1,64 W/m²K · 1,49 W/m²K avec intercalaire isolant et Ug 1,0"},{label:"Acoustique",valeur:"Rw(C;Ctr) 40(-1;-3) dB (ACL018/21, vitrage non précisé) · < 36(-1;-6) dB avec vitrage Rw 40(-2;-7) (ACL154/16) — compositions non communiquées"},{label:"Uf",valeur:"2,9 W/m²K"},{label:"Vitrage",valeur:"jusqu'à 54 mm"}],
+   perf_source:"Fiche técnica Navarra N18 200 (v9, 16/06/2026)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public), domaine d'emploi non saisi. PV acoustiques sans composition de vitrage : n'apparaît pas dans le comparateur."},
+  {id:"nav_n17100",nom:"N17 100",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:34,poids_max:170,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Fenêtre OB 1 vtl + fixe",dims:"2100x2100",A:"A4",E:"E1200",V:"C4",rapport:"CXL 037/18 et CXL 214/21",date:"2018 / 2021"}],
+   thermique:[{ug:1.0,config:"Fenêtre OB 1 vtl 1.23x1.48 (fiche Navarra v6)",uw:1.38},{ug:1.0,config:"Porte-fenêtre OB 2 vtx 2.10x2.10 (261839, ON 1668)",uw:1.54}],
+   perf_annoncees:[{label:"Acoustique",valeur:"Rw(C;Ctr) 38(-1;-5) dB — OB + fixe 2200 × 2200, vitrage Rw 40(-3;-7) (annexe B EN 14351-1, calcul tabulé)"},{label:"Uf",valeur:"2,8 W/m²K (1 vtl) · 2,9 W/m²K (2 vtx)"},{label:"Vantail",valeur:"jusqu'à 2800 mm de haut et 170 kg (fiche)"},{label:"Durabilité",valeur:"classe 3 (endurance mécanique)"}],
+   perf_source:"Fiche técnica Navarra N17 100 (v6, 21/05/2026)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Poids 170 kg et hauteur 2,80 m : limites de vantail de la fiche ; dimensions de baie : catalogue technique Navarra (non public). Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n16000",nom:"N16 000 (N16 100 / N16 200)",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:75,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"N16 200 — Porte-fenêtre OB 2 vtx + fixe",dims:"3600x2800",A:"A4",E:"E750",V:"C3",rapport:"CXL 098/14",date:"2014"},{chassis:"N16 100 — Porte-fenêtre OB 2 vtx + fixe",dims:"3600x2800",A:"A4",E:"E750",V:"B3",rapport:"CXL 066/15",date:"2015"},{chassis:"N16 100 — Porte 2 vtx",dims:"2400x3200",A:"A3",E:"1A",V:"B2",rapport:"CXL 067/15",date:"2015"}],
+   thermique:[],
+   perf_annoncees:[{label:"Acoustique",valeur:"N16 200 : < 32(-1;-4) dB, vitrage Rw 35(-2;-4) (ACL216/14) · N16 100 : < 32(-1;-4) dB, vitrage Rw 35(-1;-5) (ACL292/15) — compositions non communiquées"},{label:"Uw",valeur:"1,82 W/m²K avec Ug 1,0 (site Navarra, configuration non précisée — non repris dans le tableau)"},{label:"Vitrage",valeur:"jusqu'à 75 mm"},{label:"Profondeur",valeur:"70 mm (N16 100) · 79 mm (N16 200)"}],
+   perf_source:"Fiche técnica Navarra N16 000 (rév. 2, 09/12/2015) et page produit",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Fiche commune N16 100 / N16 200 : chaque ligne AEV indique la gamme. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public). PV acoustiques sans composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n14800",nom:"N14 800",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:46,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Fenêtre OB 2 vtx",dims:"1300x1500",A:"A4",E:"E1350",V:"C5",rapport:"CXL 163/21 (ON 2211)",date:"2021"}],
+   thermique:[{ug:1.0,config:"Fenêtre OB 2 vtx 1.23x1.48 (fiche Navarra rév. 2)",uw:1.8},{ug:1.0,config:"Porte-fenêtre OB 1 vtl 1.20x2.20 (fiche Navarra rév. 2)",uw:1.6}],
+   perf_annoncees:[{label:"Uw (profil d'isolation)",valeur:"1,6 W/m²K (OB 2 vtx 1230 × 1480) · 1,5 W/m²K (OB 1 vtl 1200 × 2200)"},{label:"Acoustique",valeur:"Rw(C;Ctr) 36(-1;-5) dB — fenêtres ≤ 2,7 m², vitrage Rw 36(-2;-5) (annexe B, ACL275/21)"},{label:"Vitrage",valeur:"jusqu'à 46 mm"},{label:"Dormant",valeur:"79,4 mm (réhabilitation, ouvrant affleurant à l'intérieur)"}],
+   perf_source:"Fiche técnica Navarra N14 800 (rév. 2, 08/11/2021)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public). Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n14300",nom:"N14 300 bieco",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:53,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Porte-fenêtre OB 1 vtl + fixe",dims:"2200x2400",A:"A4",E:"9A",V:"C4",rapport:"21462 (ON 1239)",date:"—"},{chassis:"Porte-fenêtre OB 2 vtx + fixe",dims:"2800x2400",A:"A4",E:"9A",V:"C4",rapport:"23431 (ON 1239)",date:"—"}],
+   thermique:[{ug:1.0,config:"Porte-fenêtre OB 2 vtx 1.48x2.18 (fiche Navarra rév. 5)",uw:1.59}],
+   perf_annoncees:[{label:"Uw (profil d'isolation)",valeur:"1,45 W/m²K (OB 2 vtx 1480 × 2180) · fiche : 1,4 W/m²K avec vue de 126 mm"},{label:"Acoustique",valeur:"Rw(C;Ctr) ≤ 38(-1;-4) dB — OB + fixe ≤ 2,7 m², vitrage Rw 40 (annexe B, 21609)"},{label:"Vitrage",valeur:"jusqu'à 53 mm"},{label:"Profondeur",valeur:"64 mm dormant · 72 mm ouvrant (3 chambres)"}],
+   perf_source:"Fiche técnica Navarra N14 300 bieco (rév. 5, 04/01/2022)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public). Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n14300fo",nom:"N14 300 FO",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:42,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Fenêtre OB 2 vtx",dims:"1295x1495",A:"A4",E:"E1800",V:"C5",rapport:"CXL 041/25",date:"2025"},{chassis:"Porte-fenêtre OB + basculant + fixe",dims:"2000x2200",A:"A4",E:"E900",V:"B2",rapport:"ON 856",date:"05/2013"}],
+   thermique:[{ug:1.0,config:"Porte-fenêtre OB 2 vtx 1.48x2.18 (fiche Navarra v8)",uw:1.62}],
+   perf_annoncees:[{label:"Acoustique",valeur:"Rw(C;Ctr) ≤ 38(-1;-4) dB — fenêtre ≤ 2,7 m², vitrage Rw 40 (annexe B, 23476)"},{label:"Uf",valeur:"3,08 W/m²K (24171-2)"},{label:"Vitrage",valeur:"jusqu'à 42 mm"},{label:"Dormant",valeur:"80,2 mm"}],
+   perf_source:"Fiche técnica Navarra N14 300 FO (v8, 02/06/2025)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public). Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n14200fo",nom:"N14 200 FO",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:32,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Fenêtre OB 2 vtx",dims:"1294x1494",A:"A4",E:"9A",V:"C4",rapport:"CXL 049/24 et CXL 050/24",date:"2024"},{chassis:"Porte-fenêtre OB + fixe",dims:"2200x2200",A:"A4",E:"8A",V:"C2",rapport:"23434 (ON 1239)",date:"—"}],
+   thermique:[{ug:1.0,config:"Fenêtre OB 2 vtx 1.23x1.48 (CXL 048/24 et 052/24)",uw:2.0},{ug:1.0,config:"Porte-fenêtre OB 2 vtx 1.48x2.18 (fiche Navarra V7)",uw:1.65}],
+   perf_annoncees:[{label:"Acoustique",valeur:"Rw(C;Ctr) ≤ 38(-1;-4) dB — fenêtre ≤ 2,7 m², vitrage Rw 40 (annexe B, 23477)"},{label:"Uf",valeur:"3,5 W/m²K"},{label:"Vitrage",valeur:"jusqu'à 32 mm"},{label:"Dormant",valeur:"70,2 mm"}],
+   perf_source:"Fiche técnica Navarra N14 200 FO (V7, 29/04/2025)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public). Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n14200fol",nom:"N14 200 FO Light",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:32,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Fenêtre OB 2 vtx",dims:"1294x1494",A:"A4",E:"9A",V:"C4",rapport:"CXL 049/24 et CXL 050/24",date:"2024"},{chassis:"Porte-fenêtre OB + fixe",dims:"2200x2200",A:"A4",E:"8A",V:"C2",rapport:"23434 (ON 1239)",date:"—"}],
+   thermique:[{ug:1.0,config:"Fenêtre OB 1 vtl 1.23x1.48 (fiche Navarra v2)",uw:1.8}],
+   perf_annoncees:[{label:"Acoustique",valeur:"Rw(C;Ctr) ≤ 38(-1;-4) dB — fenêtre ≤ 2,7 m², vitrage Rw 40 (annexe B, 23477)"},{label:"Vitrage",valeur:"jusqu'à 32 mm"},{label:"Dormant",valeur:"70,2 mm"}],
+   perf_source:"Fiche técnica Navarra N14 200 FO Light (v2, 07/04/2026)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public). Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n14200",nom:"N14 200",marque:"Navarra",famille:"Fenêtre",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:47,poids_max:null,
+   dimensions_max:[],
+   tests:[
+     {rapport:"156-06-NAI",type_chassis:"Fenêtre OB 2 vtx",dim_L:1200,dim_H:1200,labo:"—",date:"—",vitrages:[{composition:"8/16/6",rw:37,rwc:36,rwctr:33}],note:"Fiche técnica Navarra N14 200 rév. 5 — Rw(C;Ctr) 37(-1;-4), vitrage 8-16-6"},
+     {rapport:"156-06-NAI",type_chassis:"Porte-fenêtre OB 2 vtx",dim_L:1800,dim_H:2200,labo:"—",date:"—",vitrages:[{composition:"8/16/6",rw:34,rwc:32,rwctr:29}],note:"Fiche técnica Navarra N14 200 rév. 5 — Rw(C;Ctr) 34(-2;-5), vitrage 8-16-6"},
+     {rapport:"160-06-NAI",type_chassis:"Porte-fenêtre OB 2 vtx",dim_L:1800,dim_H:2200,labo:"—",date:"—",vitrages:[{composition:"8/16/6",rw:38,rwc:37,rwctr:35}],note:"Fiche técnica Navarra N14 200 rév. 5 — Rw(C;Ctr) 38(-1;-3), vitrage 8-16-6 (même format que 156-06-NAI : 34 dB — écart non expliqué par la fiche)"},
+     {rapport:"22245",type_chassis:"Porte 2 vtx",dim_L:1800,dim_H:2200,labo:"—",date:"—",vitrages:[{composition:"8/16/6",rw:32,rwc:31,rwctr:30}],note:"Fiche técnica Navarra N14 200 rév. 5 — Rw(C;Ctr) 32(-1;-2), vitrage 8-16-6"}
+   ],
+   aev:[{chassis:"Fenêtre battante 2 vtx + fixe",dims:"2700x2200",A:"A4",E:"E750",V:"C4",rapport:"09/07-LNEC/LEC (ON 0856)",date:"—"},{chassis:"Fenêtre OB 2 vtx",dims:"1200x1200",A:"A4",E:"E750",V:"C5",rapport:"17/07-LNEC/LEC",date:"—"},{chassis:"Porte-fenêtre OB 2 vtx",dims:"1800x2200",A:"A4",E:"9A",V:"C4",rapport:"19408 (ON 1239)",date:"—"},{chassis:"Porte-fenêtre OB 2 vtx + fixe",dims:"2800x2400",A:"A4",E:"8A",V:"C2",rapport:"21460",date:"—"},{chassis:"Porte-fenêtre OB 2 vtx paumelles cachées",dims:"2500x2400",A:"A4",E:"6A",V:"C2",rapport:"21458",date:"—"},{chassis:"Porte 1 vtl battante",dims:"992x2016",A:"A3",E:"2A",V:"C4",rapport:"HIG 410/10 (ON 2211)",date:"2010"}],
+   thermique:[],
+   perf_annoncees:[{label:"Uw",valeur:"1,71 W/m²K avec Ug 1,1 (site Navarra, configuration non précisée — la fiche ne donne pas d'Uw)"},{label:"Uf",valeur:"3,2 W/m²K · 2,32 W/m²K avec profils d'isolation"},{label:"Acoustique (annexe B)",valeur:"battant 2 vtx ≤ 2,7 m² : ≤ 38(-1;-4) dB avec vitrage Rw 40 (19659-4)"},{label:"Vitrage",valeur:"jusqu'à 47 mm"},{label:"Dormant",valeur:"54 mm"}],
+   perf_source:"Fiche técnica Navarra N14 200 (rév. 5, 23/10/2025)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public). PV acoustiques : composition 8-16-6 et résultats relevés sur la fiche técnica (rapports eux-mêmes non consultés, laboratoire non indiqué). Aucun Uw sur la fiche : tableau thermique vide."},
+  {id:"nav_n28000",nom:"N28 000 (coulissant à translation)",marque:"Navarra",famille:"Coulissant",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:47,poids_max:400,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Coulissant 1 vtl + fixe",dims:"2000x2000",A:"A4",E:"9A",V:"C5 (2000 Pa)",rapport:"CXL 102/25 (ON 2211)",date:"2025"}],
+   thermique:[{ug:1.0,config:"Coulissant 1 vtl + fixe 2.00x2.00 (fiche Navarra v3)",uw:1.6}],
+   perf_annoncees:[{label:"Acoustique",valeur:"Rw(C;Ctr) 44(-2;-6) dB — 1 vtl + fixe 3140 × 2500 (7,85 m²), vitrage Rw 50(-2;-8) (ACL121/26 et ACL124/26, ON 2211) — composition non communiquée"},{label:"Vantail",valeur:"baies jusqu'à 3 m × 3,6 m et 400 kg par vantail (fiche)"},{label:"Vitrage",valeur:"jusqu'à 47 mm"},{label:"Dormant",valeur:"131 mm (polyamide 20 et 24 mm)"}],
+   perf_source:"Fiche técnica Navarra N28 000 (v3, 27/07/2026)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Système « deslizo batente » (le vantail se plaque sur le dormant en fermeture). Épaisseur mini de vitrage non communiquée (0 saisi). 400 kg : limite par vantail de la fiche ; dimensions de baie : catalogue technique. PV acoustique sans composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n27000",nom:"N27 000",marque:"Navarra",famille:"Coulissant",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:36,epaisseur_max:38,poids_max:300,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Coulissant 2 vtx",dims:"1300x1500",A:"A3",E:"6A",V:"C5",rapport:"CXL 215/21 (ON 2211)",date:"2021"}],
+   thermique:[{ug:1.0,config:"Coulissant 2 vtx 1.23x1.48 (CXL 194/21)",uw:2.4},{ug:1.0,config:"Coulissant 2 vtx 2.20x2.20 (fiche Navarra v2)",uw:1.7}],
+   perf_annoncees:[{label:"Acoustique",valeur:"2 vtx 1230 × 1480 : 37(0;-3) dB · 1 vtl + fixe 1230 × 1480 : 39(-1;-4) dB — vitrage Rw 46(-1;-6) (ACL103/23 et ACL104/23) — composition non communiquée"},{label:"Uw",valeur:"2 vtx 1230 × 1480 : la fiche donne 2,4 et 2,3 W/m²K (2 lignes, variante non précisée) — 2,4 retenu"},{label:"Vantail",valeur:"jusqu'à 300 kg"},{label:"Dormant",valeur:"63,6 à 314,4 mm (mono-, bi- et tri-rail)"}],
+   perf_source:"Fiche técnica Navarra N27 000 (v2, 08/04/2025)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Vitrage 36 à 38 mm (fiche). Dimensions maxi : catalogue technique Navarra (non public). PV acoustiques sans composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n25500",nom:"N25 500 (minimaliste)",marque:"Navarra",famille:"Coulissant",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:36,epaisseur_max:42,poids_max:400,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Coulissant 2 vtx",dims:"2100x2300",A:"A4",E:"6A",V:"B5 (2000 Pa)",rapport:"CXL 003/23 (ON 2211)",date:"2023"}],
+   thermique:[{ug:1.0,config:"Coulissant 2 vtx 2.10x2.30 (CXL 070/23)",uw:2.0}],
+   perf_annoncees:[{label:"Acoustique",valeur:"2 vtx 1230 × 1480 : 39(-1;-3) dB · 1 vtl + fixe 1230 × 1480 : 40(-1;-4) dB, vitrage Rw 45(-2;-6) (ACL079/24, ACL090/24) · 1 vtl + fixe 2650 × 2500 : 38(-1;-4) dB, vitrage Rw 42(-2;-6) (ACL126/24) — compositions non communiquées"},{label:"Vantail",valeur:"hauteur jusqu'à 4 m · 200 kg/m ou 400 kg (fiche)"},{label:"Vitrage",valeur:"36 à 42 mm"},{label:"Dormant",valeur:"172,5 à 351,5 mm · montant central vu 21 mm"}],
+   perf_source:"Fiche técnica Navarra N25 500 (v6, 23/01/2026)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Hauteur 4 m et 400 kg : limites de vantail de la fiche ; dimensions de baie : catalogue technique. PV acoustiques sans composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n25500pi",nom:"N25 500 Piso Integrado",marque:"Navarra",famille:"Coulissant",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:46,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Coulissant 2 vtx",dims:"2085x2292",A:"A4",E:"6A",V:"B4 (1600 Pa)",rapport:"CXL 035/25 (ON 2211)",date:"2025"}],
+   thermique:[{ug:1.0,config:"Coulissant 2 vtx 2.085x2.292 (CXL 070/23)",uw:1.6}],
+   perf_annoncees:[{label:"Acoustique",valeur:"2 vtx 1230 × 1480 : 39(-1;-3) dB (ACL079/24) · 1 vtl + fixe 1230 × 1480 : 40(-1;-4) dB (ACL090/24) — vitrage Rw 45(-2;-6), composition non communiquée"},{label:"Vitrage",valeur:"jusqu'à 46 mm (remplissages jusqu'à 38 mm)"},{label:"Dormant",valeur:"172,5 à 351,5 mm, encastré dans le sol"}],
+   perf_source:"Fiche técnica Navarra N25 500 Piso Integrado (v1)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Poids et dimensions maxi : catalogue technique Navarra (non public). PV acoustiques sans composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n26200",nom:"N26 200 Prolift (levant-coulissant)",marque:"Navarra",famille:"Coulissant",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:44,poids_max:400,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Levant-coulissant 2 vtx",dims:"2800x2400",A:"A3",E:"9A",V:"C3",rapport:"23432 (ON 1239)",date:"—"}],
+   thermique:[],
+   perf_annoncees:[{label:"Uf",valeur:"4,49 W/m²K en moyenne (23689-2) — pas d'Uw sur la fiche (site Navarra : 2,05 W/m²K, configuration non précisée)"},{label:"Acoustique",valeur:"Rw(C;Ctr) ≤ 27(-1;-2) dB — 2 vtx 2800 × 2400 (annexe B, 23472)"},{label:"Vantail",valeur:"jusqu'à 400 kg"},{label:"Vitrage",valeur:"jusqu'à 44 mm"},{label:"Dormant",valeur:"150 mm · ouvrant vu 102 mm"}],
+   perf_source:"Fiche técnica Navarra N26 200 Prolift (rév. 5, 01/08/2017)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). 400 kg : limite par vantail de la fiche ; dimensions de baie : catalogue technique. Aucun Uw sur la fiche : tableau thermique vide. Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n24200",nom:"N24 200",marque:"Navarra",famille:"Coulissant",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:24,epaisseur_max:36,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Coulissant 2 vtx bi-rail",dims:"2800x1595",A:"A3",E:"E750",V:"C4",rapport:"20658 (ON 1239)",date:"—"},{chassis:"Coulissant 3 vtx bi-rail",dims:"2800x2200",A:"A3",E:"8A",V:"C2",rapport:"20660 (ON 1239)",date:"—"},{chassis:"Coulissant 4 vtx tri-rail",dims:"2800x2300",A:"A3",E:"7A",V:"C2",rapport:"20650 (ON 1239)",date:"—"}],
+   thermique:[],
+   perf_annoncees:[{label:"Uf (moyen)",valeur:"4,45 W/m²K (2 vtx) · 4,95 W/m²K (3 vtx) · 5,09 W/m²K (4 vtx tri-rail) — pas d'Uw sur la fiche (site Navarra : 2,30 W/m²K, configuration non précisée)"},{label:"Acoustique",valeur:"2 vtx 2750 × 2850 : 37(-1;-3) dB (ACL 201/19, vitrage non précisé) · annexe B : ≤ 28(-1;-2) dB (20773-3)"},{label:"Vitrage",valeur:"24 à 36 mm"},{label:"Dormant",valeur:"118 à 241,3 mm · ouvrant vu 81,7 mm"}],
+   perf_source:"Fiche técnica Navarra N24 200 (v6, 16/06/2026)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Dimensions et poids maxi : catalogue technique Navarra (non public). Aucun Uw sur la fiche : tableau thermique vide. Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n24000",nom:"N24 000 (périmétral)",marque:"Navarra",famille:"Coulissant",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:18,epaisseur_max:28,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Coulissant 2 vtx bi-rail",dims:"2800x1400",A:"A3",E:"7A",V:"C5",rapport:"20656 (ON 1239)",date:"—"},{chassis:"Coulissant 3 vtx bi-rail",dims:"2800x2210",A:"A3",E:"7A",V:"C1",rapport:"20663 (ON 1239)",date:"—"},{chassis:"Coulissant 4 vtx tri-rail",dims:"2800x2200",A:"A3",E:"5A",V:"C1",rapport:"20661 (ON 1239)",date:"—"}],
+   thermique:[],
+   perf_annoncees:[{label:"Uf (moyen)",valeur:"4,67 W/m²K (2 et 3 vtx) · 4,78 W/m²K (4 vtx tri-rail) — pas d'Uw sur la fiche"},{label:"Acoustique",valeur:"Rw(C;Ctr) ≤ 28(-1;-2) dB (annexe B, 20773-2 / 20773-3)"},{label:"Vitrage",valeur:"18 à 28 mm"},{label:"Dormant",valeur:"79 à 190 mm · ouvrant vu 75 mm"}],
+   perf_source:"Fiche técnica Navarra N24 000 (v5, 17/06/2025)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Dimensions et poids maxi : catalogue technique Navarra (non public). Aucun Uw sur la fiche : tableau thermique vide. Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
+  {id:"nav_n24000onurb",nom:"N24 000 OnUrb",marque:"Navarra",famille:"Coulissant",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:28,poids_max:null,
+   dimensions_max:[],
+   tests:[{rapport:"ACU 245",type_chassis:"Coulissant 2 vtx + fixe",dim_L:1192,dim_H:1392,labo:"ON 2211",date:"—",vitrages:[{composition:"6/12/8",rw:33,rwc:32,rwctr:31}],note:"Fiche técnica Navarra N24 000 OnUrb rév. 2 — Rw(C;Ctr) 33(-1;-2), vitrage Planilux 6-12-8"}],
+   aev:[{chassis:"Coulissant 2 vtx + fixe",dims:"1142x1392",A:"A3",E:"7A",V:"C4",rapport:"HIG 256 A/11 (ON 2211)",date:"2011"}],
+   thermique:[],
+   perf_annoncees:[{label:"Uf (moyen)",valeur:"4,12 W/m²K (HIG 552/10) — pas d'Uw sur la fiche (site Navarra : 2,2 W/m²K avec Ug 1,1, configuration non précisée)"},{label:"Acoustique (annexe B)",valeur:"≤ 30(-1;-2) dB (23472)"},{label:"Vitrage",valeur:"jusqu'à 28 mm"},{label:"Dormant",valeur:"79 mm (réhabilitation urbaine)"}],
+   perf_source:"Fiche técnica Navarra N24 000 OnUrb (rév. 2, 09/02/2018)",
+   note:"Pas de DTA France : essais CE (NF EN 14351-1) uniquement — à valider pour un chantier en France. Épaisseur mini de vitrage non communiquée (0 saisi). Dimensions et poids maxi : catalogue technique Navarra (non public). PV acoustique : composition 6-12-8 et résultat relevés sur la fiche técnica (rapport non consulté). Aucun Uw sur la fiche : tableau thermique vide."},
+  {id:"nav_n15200",nom:"Façade N15 200",marque:"Navarra",famille:"Façade",dta:"",validite:"",essais_ce_seuls:true,epaisseur_min:0,epaisseur_max:75,poids_max:null,
+   dimensions_max:[],tests:[],
+   aev:[{chassis:"Façade N15 200 — essais système NF EN 13830",dims:"—",A:"A4",E:"RE750",V:"1500 / 2000 Pa",rapport:"Fiche técnica rév. 3",date:"2026"}],
+   thermique:[],
+   perf_annoncees:[{label:"Acoustique",valeur:"Rw(C;Ctr) 41(-2;-4) dB (228351, ON 1668) — vitrage non précisé"},{label:"Ucw",valeur:"< 1 W/m²K (catalogue général, configuration non précisée)"},{label:"Remplissage",valeur:"vitrage jusqu'à 75 mm · panneaux jusqu'à 50 mm"},{label:"Inerties",valeur:"montants n15 201 à n15 209 (+ renfort n15 271) et traverses n15 211 à n15 214 : page Flèche"}],
+   perf_source:"Fiche técnica Navarra façade N15 200 (rév. 3, 17/07/2026) et catalogue général N15 200",
+   note:"Pas de DTA France ni d'Avis Technique façade : essais CE (NF EN 13830) uniquement — à valider pour un chantier en France. Rupture de pont thermique par polyamide 6.6. Épaisseur mini de vitrage non communiquée (0 saisi). Poids de vitrage maxi : catalogue technique Navarra (non public). Pas de PV acoustique avec composition : n'apparaît pas dans le comparateur."},
   {id:"royal_pb",nom:"Royal PB",marque:"Schüco",famille:"Pare-balle",dta:"",validite:"",epaisseur_min:60,epaisseur_max:100,poids_max:200,
    tests:[],aev:[],thermique:[],
    certifications:[
@@ -4422,7 +4587,7 @@ function BlocTraverse({pELS,pNote,pression,critere,setCritere,entraxe,setEntraxe
     ?[{ref:"—",nom:`Traverse saisie (${matT==="acier"?"acier":"aluminium"})`,Ix:ixA,Iy:iyA,calc:verifTraverse(pELS,L,h1,h2,comp.poids_m2,a,ixA,iyA,critere,E)}]
     :traversesCompatibles(sysT,pELS,L,h1,h2,comp.poids_m2,a,critere)):null;
   const rec=res?res.find(x=>x.calc.ok)||null:null;
-  const marque=/^REY/.test(sysT)?"Reynaers":"Schüco";
+  const marque=/^REY/.test(sysT)?"Reynaers":/^NAV/.test(sysT)?"Navarra":"Schüco";
   const err=t=><div style={{fontSize:11,color:"#b91c1c",marginTop:3}}>{t}</div>;
   return <div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12,marginBottom:12}}>
@@ -4573,7 +4738,7 @@ function PageFleche({projet}){
     const g=gam+" "+(el.soustype||"");
     // Plus de bascule silencieuse sur un système Schüco quand la façade est d'une autre marque
     const sid=(pr&&pr.sysId)||"";
-    const sys=FLECHE_PAR_SYSID[sid]||(/FWS?\s*35/i.test(g)?"FW35PD":/FWS?\s*50/i.test(g)?"FW50":/FWS?\s*60/i.test(g)?"FW60":/Cortizo/i.test(g)&&/\b(TPH?|TPV|SG|SST?)\s*52\b/i.test(g)?"COR52":/Cortizo/i.test(g)&&/\b(TPH?|TPV|SG)\s*62\b/i.test(g)?"COR62":/Reynaers/i.test(g)&&/\bCW\s*50\b(?!-?FV)/i.test(g)?"REY_CW50":/Reynaers/i.test(g)&&/\bCW\s*60\b/i.test(g)?"REY_CW60":null);
+    const sys=FLECHE_PAR_SYSID[sid]||(/FWS?\s*35/i.test(g)?"FW35PD":/FWS?\s*50/i.test(g)?"FW50":/FWS?\s*60/i.test(g)?"FW60":/Cortizo/i.test(g)&&/\b(TPH?|TPV|SG|SST?)\s*52\b/i.test(g)?"COR52":/Cortizo/i.test(g)&&/\b(TPH?|TPV|SG)\s*62\b/i.test(g)?"COR62":/Reynaers/i.test(g)&&/\bCW\s*50\b(?!-?FV)/i.test(g)?"REY_CW50":/Reynaers/i.test(g)&&/\bCW\s*60\b/i.test(g)?"REY_CW60":/Navarra/i.test(g)&&/\bN\s*15\s*200\b/i.test(g)?"NAV_N152":null);
     if(sys){setSysteme(sys);setInfo("");}
     else if(/^jan_viss/.test(sid)||/VISS/i.test(g)){setSysteme("AUTRE");setMat("acier");setInfo(`Façade « ${el.label} » en ${gam||"Jansen VISS"} : VISS ne fournit que les profilés de recouvrement — le meneau porteur est un profil acier dimensionné au projet. Saisis son inertie Ix (cm⁴) ; module acier E = 210 000 N/mm² appliqué.`);}
     else if(gam){setSysteme("AUTRE");setInfo(`Façade « ${el.label} » prescrite en ${gam} : saisis l'inertie Ix du meneau donnée par le fabricant (catalogue, axe vent).`);}
@@ -4646,7 +4811,7 @@ function PageFleche({projet}){
           {recommended&&<div style={{...S.card,background:"#f0fdf4",border:"2px solid #059669",marginBottom:14}}>
             <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}>
               <span style={{width:28,height:28,borderRadius:8,background:"#059669",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:14}}>★</span>
-              <div><div style={{fontSize:15,fontWeight:800,color:"#1a1a2e"}}>Profilé minimum recommandé : {recommended.nom}</div><div style={{fontSize:12,color:"#6b7280"}}>{systeme==="AUTRE"?`Ix saisie · satisfait ${libCrit}`:`Réf. ${/^COR/.test(systeme)?"Cortizo":/^REY/.test(systeme)?"Reynaers":"Schüco"} ${recommended.ref} · le plus léger qui satisfait ${libCrit}`}</div></div>
+              <div><div style={{fontSize:15,fontWeight:800,color:"#1a1a2e"}}>Profilé minimum recommandé : {recommended.nom}</div><div style={{fontSize:12,color:"#6b7280"}}>{systeme==="AUTRE"?`Ix saisie · satisfait ${libCrit}`:`Réf. ${/^COR/.test(systeme)?"Cortizo":/^REY/.test(systeme)?"Reynaers":/^NAV/.test(systeme)?"Navarra":"Schüco"} ${recommended.ref} · le plus léger qui satisfait ${libCrit}`}</div></div>
             </div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12}}>
               <Stat label="Inertie Ix" value={`${recommended.Ix} cm⁴`} hi/>
@@ -5251,6 +5416,9 @@ function runAutotests(){
   ok("Flèche meneau : Cortizo série 52 → COR-9804 130 mm (300,62 cm⁴) ; meneau acier → Ix requise ÷ 3 (≈ 82,9 cm⁴)", rC&&rC.ref==="COR-9804"&&proche(iAc,82.9,0.1)&&!PROFILES_FACADE.some(p=>p.ref==="COR-9614"), `${rC?rC.ref+" · "+rC.calc.fleche+" mm":"aucun"} · acier ${iAc} cm⁴`);
   const rR50=profilesCompatibles("REY_CW50",pS,1.35,3.5,"en13116").find(x=>x.calc.ok), rR60=profilesCompatibles("REY_CW60",pS,1.35,3.5,"en13116").find(x=>x.calc.ok);
   ok("Flèche meneau : Reynaers CW 50 → 034.2506 163 mm (297,28 cm⁴) ; CW 60 → 034.2605 142 mm (259,43 cm⁴)", rR50&&rR50.ref==="034.2506"&&rR60&&rR60.ref==="034.2605"&&FLECHE_PAR_SYSID.rey_cw50==="REY_CW50"&&!FLECHE_PAR_SYSID.rey_cw50fv, `${rR50?rR50.ref+" · "+rR50.calc.fleche+" mm":"aucun"} · ${rR60?rR60.ref+" · "+rR60.calc.fleche+" mm":"aucun"}`);
+  const rN=profilesCompatibles("NAV_N152",pS,1.35,3.5,"en13116").find(x=>x.calc.ok), rNT=traversesCompatibles("NAV_N152",1100,1.35,1.75,1.75,20,100,"en13116").find(x=>x.calc.ok);
+  const navS=INITIAL_DB.systemes.filter(s=>s.marque==="Navarra"), n142=navS.find(s=>s.id==="nav_n14200");
+  ok("Navarra : 20 fiches (11 fenêtres, 8 coulissants, 1 façade), essais CE seuls ; N14 200 → 4 PV 8/16/6 lisibles ; N15 200 → montant n15 204 (319,94 cm⁴), traverse n15 211", navS.length===20&&navS.every(s=>s.essais_ce_seuls)&&navS.filter(s=>s.famille==="Coulissant").length===8&&n142&&n142.tests.length===4&&n142.tests.every(t=>analyseComposition(t.vitrages[0].composition))&&rN&&rN.ref==="n15 204"&&rNT&&rNT.ref==="n15 211"&&FLECHE_PAR_SYSID.nav_n15200==="NAV_N152", `${navS.length} fiches · ${rN?rN.ref:"aucun"} · ${rNT?rNT.ref:"aucune"}`);
   // Traverses et châssis (ajout 25/11/2026)
   const c44=analyseComposition("4/16/4"), rT=traversesCompatibles("REY_CW50",1100,1.35,1.75,1.75,c44?c44.poids_m2:0,100,"en13116"), recT=rT.find(x=>x.calc.ok);
   const iXT=inertieRequise(1100,1.35,1.35,"en13116"), iYT=iyRequiseTraverse(1.35,1.75,20,100);
