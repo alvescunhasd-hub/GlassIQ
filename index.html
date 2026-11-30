@@ -634,6 +634,59 @@ function lireHauteurBat(h){
   if(!/^[-+]?\d+(?:[.,]\d+)?$/.test(s))return {statut:"invalide",valeur:null};
   return {statut:"lue",valeur:parseFloat(s.replace(",","."))};
 }
+// ── PROJET AU PORTUGAL (ajout 30/11/2026) ─────────────────────────────────
+// projet.pays === "PT" ; absent ou autre valeur = France (comportement inchangé).
+// Vent : NP EN 1991-1-4 (Eurocode 1), zones A / B de l'annexe nationale portugaise
+// (vb,0 = 27 / 30 m/s). Pression de pic qp(z) selon EN 1991-1-4 § 4 (cdir = cseason = co = 1,
+// ρ = 1,25 kg/m³, kI = 1, z0 / zmin du tableau 4.1, valeurs recommandées). Coefficient de
+// pression net par défaut pour petites surfaces (cpe,1 du tableau 7.1, cpi +0,2 / −0,3) :
+// partie courante 1,3 · rive / angles 1,6. La pression de la note de calcul du bureau
+// d'études (ELS), si elle est saisie, remplace ce calcul. Pression de calcul (rôle de la
+// pression du tableau DTU 39 dans l'outil) = ELS × 1,5.
+const PT_ZONES={A:{vb0:27,lib:"Zone A — 27 m/s (cas général)"},B:{vb0:30,lib:"Zone B — 30 m/s (côte ≤ 5 km, altitude > 600 m, îles)"}};
+const PT_TERRAINS={"0":{z0:0.003,zmin:1,lib:"Cat. 0 — mer, côte exposée"},"I":{z0:0.01,zmin:1,lib:"Cat. I — lacs, terrain plat dégagé"},"II":{z0:0.05,zmin:2,lib:"Cat. II — végétation basse, obstacles isolés"},"III":{z0:0.3,zmin:5,lib:"Cat. III — villages, banlieues, forêts"},"IV":{z0:1.0,zmin:10,lib:"Cat. IV — urbain dense (≥ 15 % bâti > 15 m)"}};
+const PT_CPNET={courante:{v:1.3,lib:"Partie courante — cp net 1,3 (cpe,1 −1,1 / +1,0 ; cpi +0,2 / −0,3)"},rive:{v:1.6,lib:"Rive / angles (zone A) — cp net 1,6 (cpe,1 −1,4 ; cpi +0,2)"}};
+const PT_HAUTEUR_MAX=200;
+// Uw max — Portaria 138-I/2021, tableau 6, Portugal continental (Madère / Açores : à saisir)
+const PT_UW_MAX={habitacao:{I1:2.80,I2:2.40,I3:2.20},servicos:{I1:3.30,I2:3.30,I3:3.30}};
+function estPortugal(projet){return !!projet&&projet.pays==="PT";}
+function qpEurocode(zone,terrain,z){
+  const zn=PT_ZONES[zone], t=PT_TERRAINS[terrain];
+  if(!zn||!t||!(z>0))return null;
+  const zz=Math.max(z,t.zmin), kr=0.19*Math.pow(t.z0/0.05,0.07), lnz=Math.log(zz/t.z0);
+  const vm=kr*lnz*zn.vb0, Iv=1/lnz;
+  return (1+7*Iv)*0.5*1.25*vm*vm;
+}
+function diagPressionPT(projet){
+  const fm=x=>String(x).replace(".",",");
+  const nv=(statut,message,court,h)=>({pression:null,ok:false,statut,message,court,hauteur:h==null?null:h,pt:true});
+  const brutN=String(projet.pt_pression_note==null?"":projet.pt_pression_note).trim();
+  if(brutN){
+    const n=lireNombreSaisi(brutN);
+    if(n==null)return nv("note_invalide",`Pression de la note de calcul « ${brutN} » non lisible (nombre positif attendu, sans espace) — pression non vérifiable`,"pression de la note illisible");
+    const p=Math.round(n*1.5);
+    return {pression:p,ok:true,statut:"ok",message:`${p} Pa`,court:`${p} Pa`,hauteur:null,pt:true,source:"note",els:n,
+      detail:`note de calcul du bureau d'études : ${fm(n)} Pa (ELS) × 1,5 = ${p} Pa`};
+  }
+  const lh=lireHauteurBat(projet.hauteur_bat), brut=projet.hauteur_bat==null?"":String(projet.hauteur_bat).trim();
+  if(lh.statut==="absente")return nv("hauteur_absente","Hauteur du bâtiment non renseignée — pression non vérifiable","hauteur non renseignée");
+  if(lh.statut==="invalide")return nv("hauteur_invalide",`Hauteur du bâtiment « ${brut} » non numérique — pression non vérifiable`,"hauteur non numérique");
+  const H=lh.valeur;
+  if(H<=0)return nv("hauteur_invalide",`Hauteur du bâtiment ${fm(H)} m ${H<0?"négative":"nulle"} — pression non vérifiable`,H<0?"hauteur négative":"hauteur nulle",H);
+  if(H>PT_HAUTEUR_MAX)return nv("hors_domaine",`Hauteur du bâtiment ${fm(H)} m > ${PT_HAUTEUR_MAX} m : hors domaine de l'EN 1991-1-4 — étude spécifique nécessaire`,"hors domaine (> 200 m)",H);
+  if(!PT_ZONES[projet.pt_zone]||!PT_TERRAINS[projet.pt_terrain])return nv("donnees_vent","Zone A / B ou catégorie de terrain non renseignée — pression non vérifiable","zone / terrain non renseignés",H);
+  const qp=qpEurocode(projet.pt_zone,projet.pt_terrain,H);
+  const cpk=PT_CPNET[projet.pt_zone_facade]?projet.pt_zone_facade:"courante", cp=PT_CPNET[cpk].v;
+  const els=Math.ceil(qp*cp/10)*10, p=Math.round(els*1.5);
+  return {pression:p,ok:true,statut:"ok",message:`${p} Pa`,court:`${p} Pa`,hauteur:H,pt:true,source:"eurocode",qp:Math.round(qp),cp,cpk,els,
+    detail:`NP EN 1991-1-4 : zone ${projet.pt_zone}, terrain ${projet.pt_terrain}, z = ${fm(H)} m → qp = ${Math.round(qp)} Pa × cp net ${fm(cp)} (${cpk==="rive"?"rive / angles":"partie courante"}) = ${els} Pa (ELS) × 1,5 = ${p} Pa`};
+}
+// Pression du projet : France = tableau NF DTU 39 (inchangé) ; Portugal = NP EN 1991-1-4
+function diagPressionProjet(projet){
+  if(estPortugal(projet))return diagPressionPT(projet);
+  return diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+}
+const libPressionProjet=projet=>estPortugal(projet)?"Pression de calcul (NP EN 1991-1-4)":"Pression DTU 39";
 function diagPression(zone,terrain,h){
   const lh=lireHauteurBat(h), brut=h==null?"":String(h).trim();
   const fm=x=>String(x).replace(".",",");
@@ -1162,7 +1215,7 @@ function evalPanneaux(panneaux,pression,equiv,projet){
 }
 // Épaisseur DTU 39 minimale d'un élément = vitrage le plus défavorable
 function calcVentElement(el,projet,sys){
-  const pression=calcPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const pression=diagPressionProjet(projet).pression;
   const pan=panneauxCalcul(el,sys);
   if(!pression||!pan.length)return null;
   let pire=null;
@@ -1419,7 +1472,7 @@ function verifVitrage(compo,largeur_mm,hauteur_mm,sys,el,projet){
   // ── Résistance & flèche — NF DTU 39 P4 Art.7-9, sur CHAQUE vitrage ──
   let resistance_ok=null,fleche_verre_ok=null,eR_reel=null,eF_reel=null,dtu_verre=null,fleche_obtenue=null,detail_panneaux=null,base_calcul=null;
   if(projet&&panneaux.length>0){
-    const pression=calcPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+    const pression=diagPressionProjet(projet).pression;
     if(pression){
       const eps3=EPS3_TYPES[projet.type_verre]?EPS3_TYPES[projet.type_verre].eps3:1.0;
       const equiv=calcEquivalences(a.panes,eps3);
@@ -3138,11 +3191,58 @@ function ImportChiffrage({projet,setProjet}){
     {msg&&<div style={{marginTop:6,fontSize:12,padding:"6px 10px",borderRadius:6,background:msg.t==="ok"?"#d1fae5":"#fef3c7",color:msg.t==="ok"?"#065f46":"#92400e"}}>{msg.m}</div>}
   </div>;
 }
+// ── Saisies Portugal (ajout 30/11/2026) ───────────────────────────────────
+function ChampPays({projet,upd}){
+  const pt=estPortugal(projet);
+  return <div style={{display:"grid",gridTemplateColumns:"1fr 2fr",gap:12,marginTop:12,alignItems:"end"}}>
+    <div><label style={S.label}>Pays du projet</label><select value={pt?"PT":"FR"} onChange={e=>upd("pays",e.target.value==="PT"?"PT":undefined)} style={S.input}><option value="FR">France</option><option value="PT">Portugal</option></select></div>
+    <div style={{fontSize:11,color:"#6b7280",paddingBottom:6}}>{pt?"Portugal : vent NP EN 1991-1-4 (zones A / B), Uw max REH (Portaria 138-I/2021), marquage CE (pas de DTA), acoustique de façade RRAE (D2m,nT,w).":"France : vent NF DTU 39 P4, DTA / Avis Technique, exigences du CCTP."}</div>
+  </div>;
+}
+function ChampsVentPT({projet,upd,ph}){
+  const d=diagPressionPT(projet);
+  return <div style={{marginBottom:12}}>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12,marginBottom:12}}>
+      <div><label style={S.label}>Zone de vent (NP EN 1991-1-4)</label><select value={projet.pt_zone||""} onChange={e=>upd("pt_zone",e.target.value)} style={S.input}><option value="">À déterminer</option>{Object.entries(PT_ZONES).map(([k,v])=><option key={k} value={k}>{v.lib}</option>)}</select></div>
+      <div><label style={S.label}>Catégorie de terrain</label><select value={projet.pt_terrain||""} onChange={e=>upd("pt_terrain",e.target.value)} style={S.input}><option value="">À déterminer</option>{Object.entries(PT_TERRAINS).map(([k,v])=><option key={k} value={k}>{v.lib}</option>)}</select></div>
+      <div><label style={S.label}>Hauteur bâtiment (m)</label><input type="number" value={projet.hauteur_bat} onChange={e=>upd("hauteur_bat",e.target.value)} placeholder={ph||"ex : 18"} style={S.input}/></div>
+    </div>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+      <div><label style={S.label}>Zone de façade (coefficient de pression)</label><select value={PT_CPNET[projet.pt_zone_facade]?projet.pt_zone_facade:"courante"} onChange={e=>upd("pt_zone_facade",e.target.value)} style={S.input}>{Object.entries(PT_CPNET).map(([k,v])=><option key={k} value={k}>{v.lib}</option>)}</select><div style={{fontSize:11,color:"#9ca3af",marginTop:3}}>Valeurs par défaut pour petites surfaces (cpe,1) — prudentes</div></div>
+      <div><label style={S.label}>Pression ELS de la note de calcul (Pa)</label><input type="text" inputMode="decimal" value={projet.pt_pression_note||""} onChange={e=>upd("pt_pression_note",e.target.value)} placeholder="vide = calcul Eurocode ci-contre" style={S.input}/><div style={{fontSize:11,color:"#9ca3af",marginTop:3}}>Si le bureau d'études a calculé le vent, sa pression de service remplace le calcul automatique</div></div>
+    </div>
+    {d.ok&&<div style={{fontSize:11.5,color:"#344054",marginTop:8}}>{d.detail}</div>}
+    <div style={{fontSize:11,color:"#9ca3af",marginTop:4}}>Le vitrage est ensuite vérifié avec la méthode NF DTU 39 (résistance et flèche) appliquée à cette pression, faute de norme portugaise équivalente — à valider par le bureau d'études.</div>
+  </div>;
+}
+function ExigencesPT({projet,upd}){
+  const zc=["I1","I2","I3"].includes(projet.pt_zone_climatique)?projet.pt_zone_climatique:"";
+  const us=PT_UW_MAX[projet.pt_usage]?projet.pt_usage:"habitacao";
+  const uw=zc?PT_UW_MAX[us][zc]:null;
+  return <div style={{...S.card,background:"#f0f9ff",border:"1px solid #bae6fd"}}>
+    <div style={{fontSize:14,fontWeight:700,color:"#0c4a6e",marginBottom:10}}>🇵🇹 Exigences réglementaires — Portugal</div>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 2fr",gap:12,alignItems:"end"}}>
+      <div><label style={S.label}>Zone climatique d'hiver (REH)</label><select value={zc} onChange={e=>upd("pt_zone_climatique",e.target.value)} style={S.input}><option value="">À déterminer</option><option value="I1">I1</option><option value="I2">I2</option><option value="I3">I3</option></select></div>
+      <div><label style={S.label}>Type de bâtiment</label><select value={us} onChange={e=>upd("pt_usage",e.target.value)} style={S.input}><option value="habitacao">Habitation</option><option value="servicos">Commerce et services</option></select></div>
+      <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",paddingBottom:4}}>
+        {uw!=null?<><span style={{fontSize:13,color:"#0c4a6e"}}>Uw max REH : <strong>{String(uw.toFixed(2)).replace(".",",")} W/m²K</strong></span>
+          {String(projet.uw_max)!==String(uw)&&<button onClick={()=>upd("uw_max",String(uw))} style={S.btnSecondary}>Reporter dans « Uw max »</button>}
+          {String(projet.uw_max)===String(uw)&&<span style={{fontSize:12,color:"#067647",fontWeight:600}}>✓ reporté</span>}</>
+          :<span style={{fontSize:12,color:"#6b7280"}}>Choisis la zone climatique pour afficher l'Uw max</span>}
+      </div>
+    </div>
+    <div style={{fontSize:11,color:"#475467",marginTop:10,lineHeight:1.6}}>
+      Uw max : Portaria 138-I/2021, tableau 6, Portugal continental. Madère et Açores : saisir la valeur de l'étude thermique dans « Uw max ».<br/>
+      Acoustique (RRAE, DL 96/2008) : l'exigence porte sur l'isolement de la façade D2m,nT,w (habitation ≥ 33 dB en zone mixte, ≥ 28 dB en zone sensible), pas sur la fenêtre seule. Le « RA,tr requis » de chaque élément reste la valeur demandée par l'étude acoustique pour la menuiserie.<br/>
+      DTA : non requis au Portugal — les systèmes sont jugés sur leur marquage CE (NF EN 14351-1 fenêtres, NF EN 13830 façades).
+    </div>
+  </div>;
+}
 function BandeauPression({diag,style}){
   if(!diag||diag.ok)return null;
   const grave=diag.statut==="hors_domaine"||diag.statut==="hauteur_invalide";
   return <div style={{padding:"8px 14px",borderRadius:8,fontSize:12,fontWeight:600,background:grave?"#fef2f2":"#f3f4f6",color:grave?"#991b1b":"#4b5563",border:`1px solid ${grave?"#fecaca":"#e5e7eb"}`,...(style||{})}}>
-    {grave?"⛔ ":"ℹ "}Pression DTU 39 non vérifiable — {diag.message}{grave?" · résistance et flèche du vitrage non vérifiées, aucune conformité vent déclarée":""}
+    {grave?"⛔ ":"ℹ "}{diag.pt?"Pression de vent (NP EN 1991-1-4)":"Pression DTU 39"} non vérifiable — {diag.message}{grave?" · résistance et flèche du vitrage non vérifiées, aucune conformité vent déclarée":""}
   </div>;
 }
 function BandeauGeometrie({geo,style}){
@@ -3160,7 +3260,7 @@ function ChiffrageInfo({el,projet}){
     else if(el.type!=="facade"&&!el.chassis_compose&&/Plus de 6 m/.test(ch.controles||""))dtu=<span style={{color:"#b45309"}}>DTU 39 non significatif : grand ensemble pris d'un seul vitrage — préciser le Nb de modules dans l'Excel ou cocher « Châssis composé »</span>;
     else{
       const r=verifVitrage(compo,+el.largeur||0,+el.hauteur||0,null,el,projet);
-      if(!r||r.resistance_ok==null){const g=controleGeometrie(el),dp=diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);dtu=!g.ok?<span style={{color:"#991b1b",fontWeight:600}}>DTU 39 non vérifiable : géométrie incohérente ({g.message})</span>:!dp.ok&&dp.statut!=="hauteur_absente"&&dp.statut!=="donnees_vent"?<span style={{color:"#991b1b",fontWeight:600}}>DTU 39 non vérifiable : {dp.message}</span>:<span style={{color:"#6b7280"}}>DTU 39 : renseigner zone, terrain et hauteur du bâtiment</span>;}
+      if(!r||r.resistance_ok==null){const g=controleGeometrie(el),dp=diagPressionProjet(projet);dtu=!g.ok?<span style={{color:"#991b1b",fontWeight:600}}>DTU 39 non vérifiable : géométrie incohérente ({g.message})</span>:!dp.ok&&dp.statut!=="hauteur_absente"&&dp.statut!=="donnees_vent"?<span style={{color:"#991b1b",fontWeight:600}}>DTU 39 non vérifiable : {dp.message}</span>:<span style={{color:"#6b7280"}}>DTU 39 : renseigner zone, terrain et hauteur du bâtiment</span>;}
       else{
         const ok=r.resistance_ok&&r.fleche_verre_ok!==false;
         dtu=<span style={{color:ok?"#065f46":"#991b1b",fontWeight:600}}>{ok?"✓":"✗"} DTU 39 — résistance {r.resistance_ok?"✓":"✗"} · flèche {r.fleche_verre_ok===false?"✗":r.fleche_verre_ok?"✓":"—"}{r.dtu_verre&&r.dtu_verre.eRequired?` (équiv. ${r.eR_reel} mm / requis ${r.dtu_verre.eRequired} mm)`:""}</span>;
@@ -3203,7 +3303,7 @@ function PageProjet({projet,setProjet,setPage,section="tout",elActif,setElActif}
     return {...p,elements:p.elements.filter((_,idx)=>idx!==i),prescriptions:pr,presc_overrides:ov};
   });
   const setType=(i,type)=>setProjet(p=>({...p,elements:p.elements.map((e,idx)=>idx===i?{...e,type,soustype:type==="facade"?FACADE_TYPES[0]:CHASSIS_TYPES[0]}:e)}));
-  const pression=calcPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const pression=diagPressionProjet(projet).pression;
   const chargerDemo=()=>{
     setProjet({
       nom:"Démo — Façade hall Sud",moa:"Promoteur Exemple",moe:"Architecte Exemple",phase:"DCE / Appel d'offres",date:new Date().toISOString().split("T")[0],redacteur:"Daniel",
@@ -3236,6 +3336,7 @@ function PageProjet({projet,setProjet,setPage,section="tout",elActif,setElActif}
         <div><label style={S.label}>Date</label><input type="date" value={projet.date} onChange={e=>upd("date",e.target.value)} style={S.input}/></div>
         <div><label style={S.label}>Rédacteur</label><input value={projet.redacteur} onChange={e=>upd("redacteur",e.target.value)} placeholder="Votre nom" style={S.input}/></div>
       </div>
+      <ChampPays projet={projet} upd={upd}/>
     </div>
     {/* Exigences globales */}
     <div style={S.card}>
@@ -3249,6 +3350,7 @@ function PageProjet({projet,setProjet,setPage,section="tout",elActif,setElActif}
         <div><label style={S.label}>TL minimum (%)</label><input type="number" value={projet.tl_min} onChange={e=>upd("tl_min",e.target.value)} placeholder="ex : 50" style={S.input}/><div style={{fontSize:11,color:"#9ca3af",marginTop:3}}>Luminosité imposée</div></div>
       </div>
     </div>
+    {estPortugal(projet)&&<ExigencesPT projet={projet} upd={upd}/>}
     </React.Fragment>}
     {/* Éléments */}
     {voitEls&&<div style={S.card}>
@@ -3603,13 +3705,14 @@ function PageProjet({projet,setProjet,setPage,section="tout",elActif,setElActif}
     {voitCCTP&&<div style={S.card}>
       <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12,paddingBottom:10,borderBottom:"1px solid #f3f4f6"}}>
         <div style={{width:30,height:30,borderRadius:8,background:"#bfdbfe",display:"flex",alignItems:"center",justifyContent:"center",fontSize:14}}>💨</div>
-        <div><div style={{fontSize:14,fontWeight:700,color:"#1a1a2e"}}>Données vent — communes au projet</div><div style={{fontSize:12,color:"#6b7280"}}>DTU 39 P4</div></div>
+        <div><div style={{fontSize:14,fontWeight:700,color:"#1a1a2e"}}>Données vent — communes au projet</div><div style={{fontSize:12,color:"#6b7280"}}>{estPortugal(projet)?"NP EN 1991-1-4 (Eurocode 1)":"DTU 39 P4"}</div></div>
       </div>
+      {estPortugal(projet)?<ChampsVentPT projet={projet} upd={upd}/>:
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12,marginBottom:12}}>
         <div><label style={S.label}>Zone de vent</label><select value={projet.zone_vent} onChange={e=>upd("zone_vent",e.target.value)} style={S.input}><option value="">À déterminer</option>{Object.entries(ZONES_VENT).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
         <ChampTerrain value={projet.cat_terrain} onChange={v=>upd("cat_terrain",v)}/>
         <div><label style={S.label}>Hauteur bâtiment (m)</label><input type="number" value={projet.hauteur_bat} onChange={e=>upd("hauteur_bat",e.target.value)} placeholder="ex : 18" style={S.input}/></div>
-      </div>
+      </div>}
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12}}>
         <div><label style={S.label}>Classement AEV min (CCTP)</label><select value={projet.aev_min} onChange={e=>upd("aev_min",e.target.value)} style={S.input}><option value="">Non précisé</option><option>A3 E7B V1</option><option>A3 E7B V2</option><option>A4 E9A V2</option><option>A4 E9A V3</option><option>A4 E9A C3</option><option>A4 E9A C4</option></select></div>
         <div><label style={S.label}>Hauteur vitrage/sol — calcul vent (m)</label><input type="number" value={projet.hauteur_sol} onChange={e=>upd("hauteur_sol",e.target.value)} placeholder="3" step="0.5" style={S.input}/><div style={{fontSize:11,color:"#9ca3af",marginTop:3}}>≤ 6m → c = 0.9 (DTU 39)</div></div>
@@ -3619,8 +3722,8 @@ function PageProjet({projet,setProjet,setPage,section="tout",elActif,setElActif}
         <div><label style={S.label}>Type de verre (ε3, Art.8 DTU 39)</label><select value={projet.type_verre||"recuit"} onChange={e=>upd("type_verre",e.target.value)} style={S.input}>{Object.entries(EPS3_TYPES).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></div>
         <div style={{fontSize:11,color:"#9ca3af",alignSelf:"center"}}>Détermine ε3 (coefficient de résistance). <strong style={{color:"#991b1b"}}>Composition MIXTE (ex. 44.2 recuit + monolithe trempé) : sélectionner le type le PLUS DÉFAVORABLE présent (ici recuit)</strong> — la méthode DTU 39 applique le ε3 du composant le moins résistant à toute la composition (cf. exemples officiels "ε3max"). Sélectionner "trempé" alors qu'une seule face l'est surestime la résistance.</div>
       </div>
-      {!pression&&<BandeauPression diag={diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat)} style={{marginTop:12}}/>}
-      {pression&&<div style={{marginTop:12,padding:"10px 16px",background:"#1a1a2e",borderRadius:10,display:"flex",alignItems:"center",gap:16}}><div style={{fontSize:12,color:"rgba(255,255,255,0.55)"}}>Pression DTU 39</div><div style={{fontSize:24,fontWeight:800,color:"#fff"}}>{pression} Pa</div><div style={{fontSize:12,color:"rgba(255,255,255,0.4)"}}>Zone {projet.zone_vent} / {projet.cat_terrain} / H={projet.hauteur_bat}m</div></div>}
+      {!pression&&<BandeauPression diag={diagPressionProjet(projet)} style={{marginTop:12}}/>}
+      {pression&&<div style={{marginTop:12,padding:"10px 16px",background:"#1a1a2e",borderRadius:10,display:"flex",alignItems:"center",gap:16}}><div style={{fontSize:12,color:"rgba(255,255,255,0.55)"}}>{libPressionProjet(projet)}</div><div style={{fontSize:24,fontWeight:800,color:"#fff"}}>{pression} Pa</div><div style={{fontSize:12,color:"rgba(255,255,255,0.4)"}}>{estPortugal(projet)?(diagPressionProjet(projet).source==="note"?"note de calcul × 1,5":`Zone ${projet.pt_zone} / cat. ${projet.pt_terrain} / H=${projet.hauteur_bat}m`):`Zone ${projet.zone_vent} / ${projet.cat_terrain} / H=${projet.hauteur_bat}m`}</div></div>}
     </div>}
     {/* Récapitulatif */}
     {voitCCTP&&<div style={{...S.card,background:"#f0fdf4",border:"1.5px solid #6ee7b7"}}>
@@ -3645,7 +3748,7 @@ function PageProjet({projet,setProjet,setPage,section="tout",elActif,setElActif}
 function PageVent({projet,setProjet,setPage}){
   const upd=(k,v)=>setProjet(p=>({...p,[k]:v}));
   const [show,setShow]=useEtatModule("vent.afficher",false);
-  const pression=calcPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const pression=diagPressionProjet(projet).pression;
   const results=show&&pression?projet.elements.map(el=>({el,r:calcVentElement(el,projet)})):null;
   const cv=classeVRequise(pression);
   const calculer=()=>{
@@ -3656,20 +3759,21 @@ function PageVent({projet,setProjet,setPage}){
   return <div>
     <StepBar current={2} setPage={setPage}/>
     <div style={{...S.card,background:"#f0fdf4",border:"1px solid #6ee7b7",marginBottom:14}}>
-      <div style={{fontSize:13,fontWeight:600,color:"#065f46",marginBottom:4}}>💨 NF DTU 39 P4 — Calcul de pression et épaisseur de vitrage</div>
+      <div style={{fontSize:13,fontWeight:600,color:"#065f46",marginBottom:4}}>💨 {estPortugal(projet)?"Portugal — pression NP EN 1991-1-4, épaisseur de vitrage par la méthode NF DTU 39":"NF DTU 39 P4 — Calcul de pression et épaisseur de vitrage"}</div>
       <div style={{fontSize:12,color:"#065f46"}}>Paramètres repris depuis l'étape 1. Modifiables ici si besoin — les résultats se mettent à jour automatiquement.</div>
     </div>
+    {estPortugal(projet)?<ChampsVentPT projet={projet} upd={upd} ph="18"/>:
     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12,marginBottom:12}}>
       <div><label style={S.label}>Zone de vent</label><select value={projet.zone_vent} onChange={e=>upd("zone_vent",e.target.value)} style={S.input}><option value="">—</option>{Object.entries(ZONES_VENT).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
       <ChampTerrain value={projet.cat_terrain} onChange={v=>upd("cat_terrain",v)}/>
       <div><label style={S.label}>Hauteur bâtiment (m)</label><input type="number" value={projet.hauteur_bat} onChange={e=>upd("hauteur_bat",e.target.value)} placeholder="18" style={S.input}/></div>
-    </div>
+    </div>}
     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:14}}>
       <div><label style={S.label}>Hauteur vitrage/sol — calcul vent (m)</label><input type="number" value={projet.hauteur_sol} onChange={e=>upd("hauteur_sol",e.target.value)} placeholder="3" step="0.5" style={S.input}/></div>
       <div><label style={S.label}>Type de vitrage</label><select value={projet.type_vitrage} onChange={e=>upd("type_vitrage",e.target.value)} style={S.input}><option value="isolant_2lam">Double — 2 feuilletés</option><option value="isolant_lamine">Double — 1 mono + 1 feuilleté</option><option value="isolant_mono">Double — 2 monolithiques</option><option value="simple_lamine">Simple feuilleté</option></select></div>
     </div>
-    {!pression&&<BandeauPression diag={diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat)} style={{marginBottom:14}}/>}
-    {pression&&<div style={{padding:"10px 16px",background:"#1a1a2e",borderRadius:10,marginBottom:14,display:"flex",alignItems:"center",gap:16}}><div style={{fontSize:12,color:"rgba(255,255,255,0.5)"}}>Pression DTU 39</div><div style={{fontSize:24,fontWeight:800,color:"#fff"}}>{pression} Pa</div><div style={{fontSize:12,color:"rgba(255,255,255,0.4)"}}>Zone {projet.zone_vent} / {projet.cat_terrain} / H={projet.hauteur_bat}m / {projet.hauteur_bat?getTranche(projet.hauteur_bat):""}</div></div>}
+    {!pression&&<BandeauPression diag={diagPressionProjet(projet)} style={{marginBottom:14}}/>}
+    {pression&&<div style={{padding:"10px 16px",background:"#1a1a2e",borderRadius:10,marginBottom:14,display:"flex",alignItems:"center",gap:16}}><div style={{fontSize:12,color:"rgba(255,255,255,0.5)"}}>{libPressionProjet(projet)}</div><div style={{fontSize:24,fontWeight:800,color:"#fff"}}>{pression} Pa</div><div style={{fontSize:12,color:"rgba(255,255,255,0.4)"}}>{estPortugal(projet)?(diagPressionProjet(projet).detail||""):`Zone ${projet.zone_vent} / ${projet.cat_terrain} / H=${projet.hauteur_bat}m / ${projet.hauteur_bat?getTranche(projet.hauteur_bat):""}`}</div></div>}
     <button onClick={calculer} disabled={!pression} style={S.btnPrimary}>💨 Calculer l'épaisseur DTU 39 pour chaque élément</button>
     {results&&<div style={{marginTop:20}}>
       <div style={{padding:"16px 20px",background:"linear-gradient(135deg,#1a1a2e,#2d2d52)",borderRadius:12,marginBottom:16}}>
@@ -3678,7 +3782,7 @@ function PageVent({projet,setProjet,setPage}){
           <div style={{fontSize:38,fontWeight:800,color:"#fff",lineHeight:1}}>{pression} <span style={{fontSize:20,fontWeight:600,color:"rgba(255,255,255,0.7)"}}>Pa</span></div>
           <div style={{fontSize:13,color:"rgba(255,255,255,0.5)"}}>soit {(pression/100).toFixed(0)} daN/m² · {(pression/1000).toFixed(2)} kN/m²</div>
         </div>
-        <div style={{fontSize:12,color:"rgba(255,255,255,0.45)",marginTop:6}}>Région {projet.zone_vent} · terrain {projet.cat_terrain} · hauteur {projet.hauteur_bat}m (tranche {projet.hauteur_bat?getTranche(projet.hauteur_bat).replace("H","≤")+"m":""}) · NF DTU 39 P4</div>
+        <div style={{fontSize:12,color:"rgba(255,255,255,0.45)",marginTop:6}}>{estPortugal(projet)?(diagPressionProjet(projet).detail||""):<>Région {projet.zone_vent} · terrain {projet.cat_terrain} · hauteur {projet.hauteur_bat}m (tranche {projet.hauteur_bat?getTranche(projet.hauteur_bat).replace("H","≤")+"m":""}) · NF DTU 39 P4</>}</div>
       </div>
 
       <div style={{fontSize:12,fontWeight:700,color:"#1a1a2e",marginBottom:12,textTransform:"uppercase",letterSpacing:"0.06em"}}>Épaisseur de vitrage minimale par élément</div>
@@ -3731,10 +3835,10 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
   const resultatsObsoletes=!!(analyse&&analyse.emp!==empCourante);
   const results=analyse&&!resultatsObsoletes?analyse.results:null;
   const setResults=v=>{if(el)setAnalyse(el.id,v==null?null:{results:v,emp:empreinteAnalyse(el,projet,empDB)});};
-  const pression=calcPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const pression=diagPressionProjet(projet).pression;
   const ventEl=el?calcVentElement(el,projet):null;
   const geoEl=el?controleGeometrie(el):null;
-  const pDiag=diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const pDiag=diagPressionProjet(projet);
 
   const chercher=async()=>{
     if(!el||!controleGeometrie(el).ok)return;
@@ -3785,7 +3889,8 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
       const uw_ok=String(projet.uw_max==null?"":projet.uw_max).trim()?th.ok:null;
       const aev=verifAEV(sys,pression,el.type==="facade",projet.aev_min,el);
       const dta=statutDTA(sys.validite);
-      const dta_ok=dta.statut==="expire"?false:dta.statut==="inconnu"?null:true;
+      // Portugal : pas de DTA, critère sans objet (ni conforme ni non vérifiable)
+      const dta_ok=estPortugal(projet)?undefined:dta.statut==="expire"?false:dta.statut==="inconnu"?null:true;
       const vd=verifDimensions(sys,+el.largeur,+el.hauteur,el);
       const dim_ok=vd.statut==="hors"?false:vd.statut==="ok"?true:null;
       const ep_ok=vBest?vBest.feuillure_ok:null;
@@ -3947,8 +4052,8 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
             <div style={{display:"flex",alignItems:"center",gap:10}}>
               <span style={{width:26,height:26,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,background:isRetenu?"#059669":allOk?"#d1fae5":ko>=2?"#fee2e2":"#fef3c7",color:isRetenu?"#fff":undefined}}>{isRetenu?"★":allOk?"✓":ko>=2?"✗":"⚠"}</span>
               <div><div style={{fontWeight:800,fontSize:15,color:"#1a1a2e"}}>{sys.marque} {sys.nom}</div><div style={{fontSize:12,color:"#6b7280"}}>{sys.famille} · DTA: {sys.dta||"—"} · Feuillure : {libFeuillure(sys.epaisseur_min,sys.epaisseur_max)} mm</div>
-              {(()=>{const st=statutDTA(sys.validite);return <div style={{display:"inline-block",marginTop:4,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:st.couleur,background:st.bg,border:`1px solid ${st.couleur}33`}}>{st.statut==="expire"?"⛔ ":st.statut==="bientot"?"⚠ ":st.statut==="inconnu"?"? ":"✓ "}{st.texte}</div>;})()}
-              {sys.essais_ce_seuls&&<div style={{display:"inline-block",marginTop:4,marginLeft:6,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:"#9a3412",background:"#fff7ed",border:"1px solid #9a341233"}}>🇫🇷 Sans DTA France — essais CE uniquement, à valider pour un chantier en France</div>}
+              {estPortugal(projet)?<div style={{display:"inline-block",marginTop:4,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:"#475467",background:"#f2f4f7",border:"1px solid #47546733"}}>🇵🇹 Marquage CE — DTA non requis au Portugal</div>:(()=>{const st=statutDTA(sys.validite);return <div style={{display:"inline-block",marginTop:4,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:st.couleur,background:st.bg,border:`1px solid ${st.couleur}33`}}>{st.statut==="expire"?"⛔ ":st.statut==="bientot"?"⚠ ":st.statut==="inconnu"?"? ":"✓ "}{st.texte}</div>;})()}
+              {sys.essais_ce_seuls&&!estPortugal(projet)&&<div style={{display:"inline-block",marginTop:4,marginLeft:6,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:"#9a3412",background:"#fff7ed",border:"1px solid #9a341233"}}>🇫🇷 Sans DTA France — essais CE uniquement, à valider pour un chantier en France</div>}
               {(()=>{const vd=verifDimensions(sys,+el.largeur,+el.hauteur,el);if(vd.statut==="aucune")return null;return <div style={{display:"inline-block",marginTop:4,marginLeft:6,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:vd.couleur,background:vd.bg,border:`1px solid ${vd.couleur}33`}}>{vd.statut==="hors"?"📐 ⚠ ":vd.statut==="non_verifiable"?"📐 ? ":"📐 ✓ "}{vd.texte}</div>;})()}</div>
             </div>
             <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
@@ -3963,7 +4068,7 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
           </div>
           {/* v2.7 : lecture rapide — un état par critère (démontré / non conforme / sans preuve) */}
           {(()=>{
-            const crit=[["Acoustique",true],["Thermique Uw",uw_ok],[el.type==="facade"?"Vent (essai façade)":"Vent (classe V)",aev_ok],["Feuillure",vCard?vCard.feuillure_ok:null],["Poids",vCard?vCard.poids_ok:null],["Résistance DTU 39",vCard?vCard.resistance_ok:null],["Flèche DTU 39",vCard?vCard.fleche_verre_ok:null],["Domaine d'emploi",dim_ok],["DTA",dta_ok]];
+            const crit=[["Acoustique",true],["Thermique Uw",uw_ok],[el.type==="facade"?"Vent (essai façade)":"Vent (classe V)",aev_ok],["Feuillure",vCard?vCard.feuillure_ok:null],["Poids",vCard?vCard.poids_ok:null],["Résistance DTU 39",vCard?vCard.resistance_ok:null],["Flèche DTU 39",vCard?vCard.fleche_verre_ok:null],["Domaine d'emploi",dim_ok],...(estPortugal(projet)?[]:[["DTA",dta_ok]])];
             if(allege_ok!=null)crit.push(["Allège",allege_ok]);
             const nKo=crit.filter(c=>c[1]===false).length, nNv=crit.filter(c=>c[1]==null).length;
             const ko=[];
@@ -4151,9 +4256,9 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
   const prescs=projet.prescriptions||{};
   const ov=projet.presc_overrides||{};
   const sup=projet.presc_lignes_sup||[];
-  const pression=calcPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const pression=diagPressionProjet(projet).pression;
   const epProjet=epaisseurDTUProjet(projet);
-  const pDiag=diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const pDiag=diagPressionProjet(projet);
   const typos=[
     ...projet.elements.map(el=>{
       const p=prescs[el.id]||{};
@@ -4220,7 +4325,7 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
       {pression&&<div style={{marginBottom:12,padding:"10px 14px",background:"#f0f9ff",borderRadius:10,border:"1px solid #bae6fd"}}>
         <div style={{fontSize:10,fontWeight:700,color:"#0369a1",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:6}}>💨 Données vent</div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:10}}>
-          {[["Zone",ZONES_VENT[projet.zone_vent]?.split("—")[0]||"—"],["Terrain",TERRAINS[projet.cat_terrain]?.split("—")[0]||"—"],["Hauteur",projet.hauteur_bat?projet.hauteur_bat+" m":"—"],["Pression DTU 39",pression+" Pa"],["Épaisseur min. (pire élément)",epProjet||"—"]].map(([l,v])=><div key={l}><div style={{fontSize:10,color:"#0369a1"}}>{l}</div><div style={{fontSize:12,fontWeight:700,color:"#1e40af"}}>{v}</div></div>)}
+          {(estPortugal(projet)?[["Zone (NP EN 1991-1-4)",pDiag.source==="note"?"note de calcul":(projet.pt_zone?"Zone "+projet.pt_zone:"—")],["Terrain",pDiag.source==="note"?"—":(projet.pt_terrain?"Cat. "+projet.pt_terrain:"—")],["Hauteur",projet.hauteur_bat?projet.hauteur_bat+" m":"—"],["Pression de calcul",pression+" Pa"],["Épaisseur min. (pire élément)",epProjet||"—"]]:[["Zone",ZONES_VENT[projet.zone_vent]?.split("—")[0]||"—"],["Terrain",TERRAINS[projet.cat_terrain]?.split("—")[0]||"—"],["Hauteur",projet.hauteur_bat?projet.hauteur_bat+" m":"—"],["Pression DTU 39",pression+" Pa"],["Épaisseur min. (pire élément)",epProjet||"—"]]).map(([l,v])=><div key={l}><div style={{fontSize:10,color:"#0369a1"}}>{l}</div><div style={{fontSize:12,fontWeight:700,color:"#1e40af"}}>{v}</div></div>)}
         </div>
       </div>}
       <div style={{marginBottom:12,padding:"10px 14px",background:"#fffbeb",borderRadius:10,border:"1px solid #fde68a"}}>
@@ -4256,9 +4361,9 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
             <div style={{fontSize:10,fontWeight:700,color:"#3730a3",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:6}}>💨 DTU 39 & AEV</div>
             {[["Épaisseur min. DTU 39","epaisseur_dtu","ex : 8.5 mm"],["Épaisseur réelle vitrage","epaisseur_reelle","ex : 34.8 mm"],["Poids vitrage","poids_m2","ex : 45 kg/m²"],["Poids du vantail","poids_vantail","ex : 78 kg"],["Classement AEV","aev","ex : A4 / E9A / C3"],["Uw système","uw","ex : 1.3 W/m²K"]].map(([l,k,ph])=>champ(ty,l,k,ph))}
             {(()=>{const rempli=!!(ty.vitrage&&(ty.rwctr||ty.sans_pv)), nc=!ty._sup&&syntheses&&syntheses[ty.id]?syntheses[ty.id].lignes.filter(l=>l.compte&&l.etat==="non_conforme"):[];
-              const ko=rempli&&nc.length>0;
-              return <div style={{marginTop:8,padding:"7px 9px",background:ko?"#fee2e2":rempli?"#d1fae5":"#f3f4f6",borderRadius:6}}>
-              <div style={{fontSize:10,fontWeight:700,color:ko?"#991b1b":rempli?"#065f46":"#9ca3af"}}>{ko?`⚠ Prescription remplie — ${nc.length} point${nc.length>1?"s":""} non conforme${nc.length>1?"s":""} : ${nc.map(l=>l.label).join(", ")}`:rempli?"✓ Prescription complète":"⚠ À compléter"}</div>
+              const ko=rempli&&nc.length>0, spv=rempli&&!ko&&!ty.rwctr;
+              return <div style={{marginTop:8,padding:"7px 9px",background:ko?"#fee2e2":spv?"#fef3c7":rempli?"#d1fae5":"#f3f4f6",borderRadius:6}}>
+              <div style={{fontSize:10,fontWeight:700,color:ko?"#991b1b":spv?"#92400e":rempli?"#065f46":"#9ca3af"}}>{ko?`⚠ Prescription remplie — ${nc.length} point${nc.length>1?"s":""} non conforme${nc.length>1?"s":""} : ${nc.map(l=>l.label).join(", ")}`:spv?"⚠ Prescription remplie — acoustique non justifiée (pas de PV)":rempli?"✓ Prescription complète":"⚠ À compléter"}</div>
               {rempli&&<div style={{fontSize:9,color:"#374151",marginTop:2,lineHeight:1.5}}>{ty.vitrage} — {ty.rwctr?`RA,tr ${ty.rwctr}`:"acoustique non justifiée (pas de PV)"}{ty.controle?" · "+ty.controle:""}</div>}
             </div>;})()}
           </div>
@@ -4314,14 +4419,22 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
 
       <div style={{marginTop:14,padding:"14px 18px",background:"#fffbeb",borderRadius:10,border:"1px solid #fde68a"}}>
         <div style={{fontSize:11,fontWeight:700,color:"#92400e",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:10}}>⚖ Référentiel réglementaire & normatif</div>
-        <div style={{fontSize:11,color:"#78350f",lineHeight:1.7}}>
+        {estPortugal(projet)?<div style={{fontSize:11,color:"#78350f",lineHeight:1.7}}>
+          <div><strong>Projet au Portugal</strong> — marquage CE des menuiseries (NF EN 14351-1) et des façades (NF EN 13830) ; pas de DTA.</div>
+          <div><strong>Performance thermique & solaire</strong> — REH, Portaria 138-I/2021 (Uw max des vitrages) et étude thermique : Uw ≤ {projet.uw_max||"—"} W/m².K · facteur solaire g ≤ {projet.g_max||"—"} · TL ≥ {projet.tl_min||"—"}%.</div>
+          <div><strong>Résistance au vent</strong> — Eurocode 1, annexe nationale portugaise : {pression?(pDiag.detail||`${pression} Pa`):`non vérifiable (${pDiag.message})`}. Épaisseur et flèche de chaque vitrage vérifiées par la méthode NF DTU 39 appliquée à cette pression (pas de norme portugaise équivalente) — à valider par le bureau d'études.</div>
+          <div><strong>Étanchéité AEV</strong> — NF EN 12152/12154 (façades) ou NF EN 14351-1 / NF EN 12210 (fenêtres) : classement minimum requis {projet.aev_min||"—"}.</div>
+          <div><strong>Acoustique</strong> — RRAE (DL 96/2008) : exigence d'isolement de façade D2m,nT,w ; l'indice RA,tr de chaque menuiserie est justifié par PV d'essais en laboratoire (NF EN ISO 717-1), avec correction forfaitaire de −1 à −3 dB quand la surface dépasse celle de l'essai.</div>
+          <div><strong>Sécurité des personnes</strong> — référence française NF DTU 39 P5 et NF EN 12600 (face intérieure feuilletée ≥ 44.2, classe 1B1, en allège vitrée &lt; 1 m), à confirmer pour le Portugal.</div>
+          <div><strong>Façades rideaux</strong> — flèche des meneaux et traverses : page Flèche façade, critère NF EN 13116 par défaut (L/200 jusqu'à 3 m, 5 mm + L/300 jusqu'à 7,5 m, L/250 au-delà), à confirmer par le cahier des charges.</div>
+        </div>:<div style={{fontSize:11,color:"#78350f",lineHeight:1.7}}>
           <div><strong>Performance thermique & solaire</strong> — exigences du CCTP / de l'étude thermique : Uw ≤ {projet.uw_max||"—"} W/m².K · facteur solaire g ≤ {projet.g_max||"—"} · TL ≥ {projet.tl_min||"—"}%.</div>
           <div><strong>Résistance au vent</strong> — NF DTU 39 P4 : pression de calcul {pression?`${pression} Pa`:`non vérifiable (${pDiag.message})`} (région {projet.zone_vent}, catégorie de terrain {projet.cat_terrain}, hauteur {projet.hauteur_bat} m). Épaisseur et flèche vérifiées sur chaque vitrage (panneau de trame, vantail, partie de châssis composé).</div>
           <div><strong>Étanchéité AEV</strong> — NF EN 12152/12154 (façades) ou NF EN 14351-1 / NF EN 12210 (fenêtres) : classement minimum requis {projet.aev_min||"—"}.</div>
           <div><strong>Acoustique</strong> — RA,tr justifié par PV d'essais en laboratoire (indices NF EN ISO 717-1) ; correction forfaitaire de −1 à −3 dB appliquée quand la surface dépasse celle de l'essai.</div>
           <div><strong>Sécurité des personnes</strong> — NF DTU 39 P5 et NF EN 12600 : face intérieure feuilletée ≥ 44.2 (classe 1B1) en allège vitrée &lt; 1 m avec risque de chute ; garde-corps NF P01-012 / P01-013.</div>
           <div><strong>Façades rideaux</strong> — flèche des meneaux et traverses : page Flèche façade, critère NF EN 13116 par défaut (L/200 jusqu'à 3 m, 5 mm + L/300 jusqu'à 7,5 m, L/250 au-delà), à confirmer par le CCTP / le DTA du système.</div>
-        </div>
+        </div>}
       </div>
 
       <div style={{marginTop:16,paddingTop:10,borderTop:"1px solid #e5e7eb",display:"flex",justifyContent:"space-between",fontSize:10,color:"#9ca3af"}}>
@@ -4713,7 +4826,7 @@ function BlocChassis({projet,pression}){
 }
 
 function PageFleche({projet}){
-  const pression=calcPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const pression=diagPressionProjet(projet).pression;
   const facades=projet.elements.filter(e=>e.type==="facade");
   const [systeme,setSysteme]=useEtatModule("fleche.systeme","FW60");
   const [entraxe,setEntraxe]=useEtatModule("fleche.entraxe","1.35");
@@ -4738,7 +4851,7 @@ function PageFleche({projet}){
   const ixTxt=String(ixAutre||"").trim().replace(",",".");
   const ixA=/^\d+(\.\d+)?$/.test(ixTxt)&&+ixTxt>0?+ixTxt:null;
   const pret=valide&&(systeme!=="AUTRE"||!!ixA);
-  const pDiag=diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const pDiag=diagPressionProjet(projet);
   // Résultats recalculés en direct (changement de critère / entraxe pris en compte)
   const results=show&&pret?(systeme==="AUTRE"
     ?[{ref:"—",nom:`Meneau saisi (${mat==="acier"?"acier":"aluminium"})`,Ix:ixA,calc:flecheMeneau(pELS,e,Lp,ixA,critere,E)}]
@@ -4809,7 +4922,7 @@ function PageFleche({projet}){
     {!pression&&!pNote&&<BandeauPression diag={pDiag} style={{marginBottom:14}}/>}
     {valide&&<div style={{padding:"10px 16px",background:"#1a1a2e",borderRadius:10,marginBottom:14,display:"flex",alignItems:"center",gap:16,flexWrap:"wrap"}}>
       {pNote?<div><div style={{fontSize:11,color:"rgba(255,255,255,0.5)"}}>Pression ELS — note de calcul</div><div style={{fontSize:20,fontWeight:800,color:"#fff"}}>{Math.round(pELS)} Pa</div></div>:<>
-      <div><div style={{fontSize:11,color:"rgba(255,255,255,0.5)"}}>Pression tableau DTU 39 (ELU)</div><div style={{fontSize:16,fontWeight:700,color:"rgba(255,255,255,0.75)"}}>{pression} Pa</div></div>
+      <div><div style={{fontSize:11,color:"rgba(255,255,255,0.5)"}}>{estPortugal(projet)?"Pression de calcul NP EN 1991-1-4 (ELS × 1,5)":"Pression tableau DTU 39 (ELU)"}</div><div style={{fontSize:16,fontWeight:700,color:"rgba(255,255,255,0.75)"}}>{pression} Pa</div></div>
       <div><div style={{fontSize:11,color:"rgba(255,255,255,0.5)"}}>Pression de service (ELS) = ÷ 1,5</div><div style={{fontSize:20,fontWeight:800,color:"#fff"}}>{Math.round(pELS)} Pa</div></div></>}
       <div><div style={{fontSize:11,color:"rgba(255,255,255,0.5)"}}>Charge linéique meneau (ELS)</div><div style={{fontSize:16,fontWeight:700,color:"#fff"}}>{(pELS*e/1000).toFixed(2)} N/mm</div></div>
       <div><div style={{fontSize:11,color:"rgba(255,255,255,0.5)"}}>Flèche admissible {libCrit}</div><div style={{fontSize:16,fontWeight:700,color:"#fff"}}>{flecheAdmissible(Lp*1000,critere).toFixed(1)} mm</div></div>
@@ -5439,6 +5552,17 @@ function runAutotests(){
   const rN=profilesCompatibles("NAV_N152",pS,1.35,3.5,"en13116").find(x=>x.calc.ok), rNT=traversesCompatibles("NAV_N152",1100,1.35,1.75,1.75,20,100,"en13116").find(x=>x.calc.ok);
   const navS=INITIAL_DB.systemes.filter(s=>s.marque==="Navarra"), n142=navS.find(s=>s.id==="nav_n14200");
   ok("Navarra : 20 fiches (11 fenêtres, 8 coulissants, 1 façade), essais CE seuls ; N14 200 → 4 PV 8/16/6 lisibles ; N15 200 → montant n15 204 (319,94 cm⁴), traverse n15 211", navS.length===20&&navS.every(s=>s.essais_ce_seuls)&&navS.filter(s=>s.famille==="Coulissant").length===8&&n142&&n142.tests.length===4&&n142.tests.every(t=>analyseComposition(t.vitrages[0].composition))&&rN&&rN.ref==="n15 204"&&rNT&&rNT.ref==="n15 211"&&FLECHE_PAR_SYSID.nav_n15200==="NAV_N152", `${navS.length} fiches · ${rN?rN.ref:"aucun"} · ${rNT?rNT.ref:"aucune"}`);
+  // Portugal et corrections du 30/11/2026
+  const q12=qpEurocode("A","III",12), q25=qpEurocode("B","0",25);
+  const pjPT={...defaultProjet,pays:"PT",pt_zone:"A",pt_terrain:"III",hauteur_bat:"12"}, dPT=diagPressionProjet(pjPT);
+  ok("Portugal — vent NP EN 1991-1-4 : zone A, terrain III, 12 m → qp ≈ 833 Pa × 1,3 = 1090 Pa ELS → 1635 Pa ; zone B, terrain 0, 25 m → qp ≈ 1982 Pa", proche(q12,833.5,0.5)&&proche(q25,1981.7,0.5)&&dPT.ok&&dPT.els===1090&&dPT.pression===1635&&diagPressionProjet({...pjPT,pt_zone_facade:"rive"}).els===1340, `qp ${q12&&q12.toFixed(1)} / ${q25&&q25.toFixed(1)} · ${dPT.pression} Pa`);
+  const dN=diagPressionProjet({...pjPT,pt_pression_note:"1000"}), dNx=diagPressionProjet({...pjPT,pt_pression_note:"1 000"}), dH=diagPressionProjet({...pjPT,hauteur_bat:""});
+  ok("Portugal — pression de la note de calcul 1000 Pa ELS → 1500 Pa ; « 1 000 » refusé (pas de correction silencieuse) ; hauteur absente → non vérifiable", dN.ok&&dN.pression===1500&&!dNx.ok&&dNx.pression===null&&!dH.ok, `${dN.pression} · ${dNx.statut} · ${dH.statut}`);
+  const pjFR={...defaultProjet,zone_vent:"2",cat_terrain:"II",hauteur_bat:"12"}, elE={id:1,type:"chassis",soustype:"Fenêtre OB",largeur:"1200",hauteur:"1480",ratr:"30"};
+  ok("France inchangée : même pression qu'avant ; champs Portugal ignorés tant que le pays est France (empreinte identique)", diagPressionProjet(pjFR).pression===calcPression("2","II","12")&&empreintePrescription(elE,pjFR,null,null)===empreintePrescription(elE,{...pjFR,pays:undefined,pt_zone:"B",pt_terrain:"0"},null,null), `${diagPressionProjet(pjFR).pression} Pa`);
+  const s142=INITIAL_DB.systemes.find(x=>x.id==="nav_n14200"), tF=testsPertinents(s142,elE), tP=testsPertinents(s142,{...elE,soustype:"Porte"});
+  ok("PV acoustiques : une fenêtre n'est pas justifiée par le PV d'une porte (N14 200 : 3 PV fenêtre, 1 PV porte) ; feuillure sans minimum affichée « ≤ 47 »", tF.length===3&&!tF.some(t=>t.rapport==="22245")&&tP.length===1&&tP[0].rapport==="22245"&&libFeuillure(0,47)==="≤ 47"&&libFeuillure(24,50)==="24–50", `${tF.length} / ${tP.length}`);
+  ok("Portugal — Uw max REH (Portaria 138-I/2021, continent) : habitation I1 2,80 · I2 2,40 · I3 2,20 ; commerce et services 3,30", PT_UW_MAX.habitacao.I1===2.8&&PT_UW_MAX.habitacao.I2===2.4&&PT_UW_MAX.habitacao.I3===2.2&&PT_UW_MAX.servicos.I2===3.3, "");
   // Traverses et châssis (ajout 25/11/2026)
   const c44=analyseComposition("4/16/4"), rT=traversesCompatibles("REY_CW50",1100,1.35,1.75,1.75,c44?c44.poids_m2:0,100,"en13116"), recT=rT.find(x=>x.calc.ok);
   const iXT=inertieRequise(1100,1.35,1.35,"en13116"), iYT=iyRequiseTraverse(1.35,1.75,20,100);
@@ -5530,7 +5654,7 @@ function Pastille({etat,titre}){return <span className={"gq-dot "+(CLS_ETAT[etat
 // Exclus : ce qui n'entre dans aucune vérification (identification, quantité, champs
 // d'affichage). controle_ug est CONSERVÉ : verifThermique l'utilise comme Ug du vitrage.
 const CHAMPS_ELEMENT_HORS_EMPREINTE=["id","label","quantite"];
-const CHAMPS_PROJET_HORS_EMPREINTE=["nom","moa","moe","phase","date","redacteur","elements","prescriptions","presc_overrides","presc_lignes_sup","pression_pa","epaisseur_dtu","controle_ref","controle_tl","controle_fs"];
+const CHAMPS_PROJET_HORS_EMPREINTE=["pt_zone_climatique","pt_usage","nom","moa","moe","phase","date","redacteur","elements","prescriptions","presc_overrides","presc_lignes_sup","pression_pa","epaisseur_dtu","controle_ref","controle_tl","controle_fs"];
 function canoniser(v){
   if(v===undefined||v===null||v===false)return undefined;
   if(typeof v==="number")return isFinite(v)?String(v):undefined;
@@ -5553,7 +5677,7 @@ function hachage(txt){
 function donneesDeterminantes(el,projet){
   const e={},p={};
   Object.keys(el||{}).forEach(k=>{if(k[0]!=="_"&&!CHAMPS_ELEMENT_HORS_EMPREINTE.includes(k))e[k]=el[k];});
-  Object.keys(projet||{}).forEach(k=>{if(k[0]!=="_"&&!CHAMPS_PROJET_HORS_EMPREINTE.includes(k))p[k]=projet[k];});
+  Object.keys(projet||{}).forEach(k=>{if(k[0]!=="_"&&!CHAMPS_PROJET_HORS_EMPREINTE.includes(k)&&!(/^pt_/.test(k)&&!estPortugal(projet)))p[k]=projet[k];});
   return {element:e,projet:p};
 }
 // Empreinte enregistrée avec un système retenu : élément + exigences CCTP + vent +
@@ -5590,7 +5714,7 @@ function syntheseElement(el,projet,db){
   const L=[];
   const ajoute=(id,label,etat,valeur,note,compte=true)=>L.push({id,label,etat,valeur:valeur||"",note:note||"",compte});
   const geo=controleGeometrie(el);
-  const dp=diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const dp=diagPressionProjet(projet);
   const iF=el.type==="facade";
   if(!geo.ok)ajoute("geo","Géométrie","non_conforme","incohérente",geo.message);
   else if(!geo.complet)ajoute("geo","Géométrie","non_verifiable","dimensions non saisies","renseigner L × H");
@@ -5643,7 +5767,8 @@ function syntheseElement(el,projet,db){
   if(va.inconnue)ajoute("allege","Sécurité allège","non_verifiable","",va.detail);
   else if(va.protection_requise&&!el.allege_opaque){const fa=verifFeuilleteAllege(pr.vitrage);ajoute("allege","Sécurité allège",etatDe(fa.ok),"",fa.texte);}
   const dta=statutDTA(sys.validite);
-  ajoute("dta","Validité DTA",dta.statut==="expire"?"non_conforme":dta.statut==="inconnu"?"non_verifiable":"conforme","",dta.texte);
+  if(estPortugal(projet))ajoute("dta","Validité DTA","info","non requis","Portugal : marquage CE, pas de DTA",false);
+  else ajoute("dta","Validité DTA",dta.statut==="expire"?"non_conforme":dta.statut==="inconnu"?"non_verifiable":"conforme","",dta.texte);
   ajoute("presc","Prescription",ep.etat,`${pr.gamme}`,ep.note,ep.etat!=="a_jour");
   return {lignes:L,etat:combinerEtats(L.filter(l=>l.compte).map(l=>l.etat)),prescription:ep};
 }
@@ -5721,7 +5846,7 @@ function BarreSynthese({el,sy,ouvert,setOuvert}){
 
 // ── Prochaine action pertinente ───────────────────────────────────────────
 function prochaineAction(projet,syntheses){
-  const dp=diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const dp=diagPressionProjet(projet);
   const els=projet.elements||[];
   if(!String(projet.nom||"").trim())return {label:"Compléter le projet & CCTP",page:"projet",raison:"Le projet n'a pas encore de nom."};
   if(!els.length)return {label:"Ajouter des éléments",page:"elements",raison:"Aucune menuiserie ni façade n'est encore décrite."};
@@ -5742,7 +5867,7 @@ function prochaineAction(projet,syntheses){
 // ── PAGE : TABLEAU DE BORD ────────────────────────────────────────────────
 function PageTableauDeBord({projet,setProjet,syntheses,aller,sauvegarde,chargerDemo,onCharge,onToast}){
   const els=projet.elements||[];
-  const dp=diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const dp=diagPressionProjet(projet);
   const prescs=projet.prescriptions||{};
   const nbRet=els.filter(e=>prescs[e.id]).length;
   const qte=els.reduce((t,e)=>t+Math.max(1,parseInt(e.quantite)||1),0);
@@ -5786,7 +5911,7 @@ function PageTableauDeBord({projet,setProjet,syntheses,aller,sauvegarde,chargerD
     <div className="gq-kpis">
       <div className="gq-kpi"><div className="gq-kpi-l">Éléments étudiés</div><div className="gq-kpi-v">{els.length}</div><div className="gq-kpi-s">{qte} unité{qte>1?"s":""} au total</div></div>
       <div className="gq-kpi"><div className="gq-kpi-l">Systèmes retenus</div><div className="gq-kpi-v">{nbRet} / {els.length}</div><div className="gq-kpi-s">{els.length-nbRet>0?`${els.length-nbRet} élément${els.length-nbRet>1?"s":""} sans système`:els.length?"tous les éléments":"—"}</div></div>
-      <div className="gq-kpi"><div className="gq-kpi-l">Pression DTU 39</div><div className="gq-kpi-v" style={{color:dp.ok?"var(--txt)":"var(--nv)"}}>{dp.ok?`${dp.pression} Pa`:"Non vérifiable"}</div><div className="gq-kpi-s" title={dp.message}>{dp.ok?`zone ${projet.zone_vent} · terrain ${projet.cat_terrain} · H ${projet.hauteur_bat} m`:dp.court}</div></div>
+      <div className="gq-kpi"><div className="gq-kpi-l">{estPortugal(projet)?"Pression de vent":"Pression DTU 39"}</div><div className="gq-kpi-v" style={{color:dp.ok?"var(--txt)":"var(--nv)"}}>{dp.ok?`${dp.pression} Pa`:"Non vérifiable"}</div><div className="gq-kpi-s" title={dp.message}>{dp.ok?(dp.pt?(dp.source==="note"?"note de calcul × 1,5":`NP EN 1991-1-4 · zone ${projet.pt_zone} · cat. ${projet.pt_terrain} · H ${projet.hauteur_bat} m`):`zone ${projet.zone_vent} · terrain ${projet.cat_terrain} · H ${projet.hauteur_bat} m`):dp.court}</div></div>
       <div className="gq-kpi"><div className="gq-kpi-l">Sauvegarde</div><div className="gq-kpi-v" style={{fontSize:14.5,marginTop:8,whiteSpace:"normal",lineHeight:1.25,color:sauvegarde.etat==="echec"?"var(--ko)":sauvegarde.etat==="enregistre"?"var(--ok)":"var(--warn)"}}>{libSauv}</div><div className="gq-kpi-s">{sauvegarde.etat==="enregistre"&&sauvegarde.quand?`écriture confirmée ${new Date(sauvegarde.quand).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}`:sauvegarde.etat==="echec"?sauvegarde.erreur:sauvegarde.etat==="jamais"?"projet jamais enregistré — « Mes projets »":"enregistrement automatique"}</div></div>
     </div>
     {/* Prochaine action */}
@@ -5832,7 +5957,7 @@ function PageTableauDeBord({projet,setProjet,syntheses,aller,sauvegarde,chargerD
         <div style={S.card}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><div style={{fontSize:14,fontWeight:650}}>Exigences du CCTP</div><button className="gq-link" onClick={()=>aller("projet")}>Modifier</button></div>
           {[["Uw max",projet.uw_max?`${projet.uw_max} W/m²K`:null],["Facteur solaire g max",projet.g_max||null],["TL minimum",projet.tl_min?`${projet.tl_min} %`:null],["Classement AEV",projet.aev_min||null],
-            ["Zone de vent",projet.zone_vent?(ZONES_VENT[projet.zone_vent]||projet.zone_vent).split("—")[0].trim():null],["Catégorie de terrain",projet.cat_terrain?(TERRAINS[projet.cat_terrain]||projet.cat_terrain).split("—")[0].trim():null],
+            ...(estPortugal(projet)?[["Pays","Portugal"],["Zone de vent (NP EN 1991-1-4)",projet.pt_pression_note?"note de calcul":projet.pt_zone?"Zone "+projet.pt_zone:null],["Catégorie de terrain",projet.pt_pression_note?"—":projet.pt_terrain?"Cat. "+projet.pt_terrain:null]]:[["Zone de vent",projet.zone_vent?(ZONES_VENT[projet.zone_vent]||projet.zone_vent).split("—")[0].trim():null],["Catégorie de terrain",projet.cat_terrain?(TERRAINS[projet.cat_terrain]||projet.cat_terrain).split("—")[0].trim():null]]),
             ["Hauteur du bâtiment",projet.hauteur_bat!==""&&projet.hauteur_bat!=null?`${projet.hauteur_bat} m`:null],["Hauteur vitrage / sol",projet.hauteur_sol?`${projet.hauteur_sol} m`:null],["Type de verre (ε3)",EPS3_TYPES[projet.type_verre||"recuit"]?EPS3_TYPES[projet.type_verre||"recuit"].label:null]]
             .map(([l,v])=><div key={l} style={{display:"flex",justifyContent:"space-between",gap:10,padding:"5px 0",borderBottom:"1px solid var(--line2)",fontSize:12.5}}><span style={{color:"var(--txt2)"}}>{l}</span><span style={{fontWeight:600,color:v?"var(--txt)":"var(--txt3)",textAlign:"right"}}>{v||"non renseigné"}</span></div>)}
         </div>
@@ -5974,13 +6099,13 @@ function App(){
   const prescs=projet.prescriptions||{};
   const tousPrescrits=(projet.elements||[]).length>0&&projet.elements.every(e=>prescs[e.id]);
   const ACTIONS={
-    projet:{label:"Configurer les éléments",onClick:()=>{const pr=calcPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);setProjet(p=>({...p,pression_pa:pr}));aller("elements");}},
+    projet:{label:"Configurer les éléments",onClick:()=>{const pr=diagPressionProjet(projet).pression;setProjet(p=>({...p,pression_pa:pr}));aller("elements");}},
     elements:{label:"Continuer vers le calcul du vent",onClick:()=>aller("vent")},
     vent:{label:"Comparer les systèmes",onClick:()=>aller("comparateur")},
     comparateur:{label:"Générer la prescription",onClick:()=>aller("prescription")},
     prescription:{label:"Consulter le métré",onClick:()=>aller("metre")},
   };
-  const dp=diagPression(projet.zone_vent,projet.cat_terrain,projet.hauteur_bat);
+  const dp=diagPressionProjet(projet);
   const els=projet.elements||[];
   const etapesFaites={1:!!String(projet.nom||"").trim()&&dp.ok,2:els.length>0&&els.every(e=>{const g=controleGeometrie(e);return g.ok&&g.complet;}),3:dp.ok&&els.length>0&&els.every(e=>controleGeometrie(e).ok),4:tousPrescrits,5:false};
   const [kicker,titre,desc]=TITRES[page]||["","",""];
