@@ -45,8 +45,8 @@
     .gq-brand-t { font-weight: 700; font-size: 14.5px; color: #fff; letter-spacing: .01em; }
     .gq-brand-s { font-size: 10.5px; color: #7d8ba1; }
     .gq-sb-nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 6px 0 10px; }
-    .gq-grp { font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #6b7a90; padding: 14px 18px 5px; white-space: nowrap; }
-    .gq-item { display: flex; align-items: center; gap: 10px; width: calc(100% - 16px); margin: 1px 8px; padding: 7px 10px; border-radius: 7px; color: #c3cddb; background: none; border: 0; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left; white-space: nowrap; position: relative; }
+    .gq-grp { font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #6b7a90; padding: 10px 18px 3px; white-space: nowrap; }
+    .gq-item { display: flex; align-items: center; gap: 10px; width: calc(100% - 16px); margin: 0 8px; padding: 5px 10px; border-radius: 7px; color: #c3cddb; background: none; border: 0; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left; white-space: nowrap; position: relative; }
     .gq-item:hover { background: rgba(255,255,255,.06); color: #fff; filter: none; }
     .gq-item.on { background: var(--navy3); color: #fff; }
     .gq-item.on::before { content: ""; position: absolute; left: -8px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: #5b9bff; }
@@ -159,6 +159,19 @@
     .gq-hcard .ic { width:36px; height:36px; border-radius:8px; background:var(--accent-bg); color:var(--accent); display:flex; align-items:center; justify-content:center; }
     .gq-hcard .t { font-size:15px; font-weight:680; } .gq-hcard .d { font-size:12.5px; color:var(--txt2); flex:1; }
     .gq-hcard .b { margin-top:4px; display:inline-flex; gap:6px; align-items:center; font-size:12.5px; font-weight:650; color:var(--accent); }
+    .gq-home2 { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:14px; align-items:start; }
+    .gq-home2 .gq-outils { grid-template-columns:1fr 1fr; }
+    .gq-refs { display:grid; grid-template-columns:90px minmax(0,1fr); gap:5px 12px; font-size:12px; margin:0; }
+    .gq-refs dt { color:var(--txt3); font-weight:600; } .gq-refs dd { margin:0; color:var(--txt2); }
+    .gq-vide { text-align:center; padding:18px 10px 14px; border:1px dashed var(--line); border-radius:8px; background:#fafbfd; }
+    .gq-tests-l { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .gq-base-k { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12px; color:var(--txt2); margin-bottom:10px; } .gq-base-k strong { color:var(--txt); font-size:14px; }
+    .gq-barres { display:flex; flex-direction:column; gap:5px; }
+    .gq-barre { display:grid; grid-template-columns:80px minmax(0,1fr) 26px; gap:8px; align-items:center; font-size:12px; }
+    .gq-barre .m { color:var(--txt2); } .gq-barre .n { text-align:right; font-weight:650; font-variant-numeric:tabular-nums; }
+    .gq-barre .b { height:8px; background:var(--line2); border-radius:4px; overflow:hidden; } .gq-barre .b span { display:block; height:100%; background:#8fb3e8; border-radius:4px; }
+    @media (max-width:1100px) { .gq-home2 { grid-template-columns:1fr; } }
+    @media (max-width:820px) { .gq-tests-l, .gq-home2 .gq-outils { grid-template-columns:1fr; } }
     .gq-outils { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
     .gq-outil { display:flex; gap:10px; align-items:flex-start; text-align:left; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:pointer; color:var(--navy3); }
     .gq-outil:hover { background:#f8fafd; filter:none; }
@@ -7365,10 +7378,16 @@ function PageAccueil({projet,db,aller,ouvrirProjet,nouveauProjet,chargerDemo,etu
       <div style={{flex:"1 1 280px",minWidth:0}}><div className="gq-kicker">Étude en cours</div><div style={{fontSize:15,fontWeight:650,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{projet.nom||"Projet sans nom"}</div><div style={{fontSize:12,color:"var(--txt2)"}}>{(projet.elements||[]).length} élément(s){projet._pid?"":" · jamais enregistré"}</div></div>
       <button className="gq-btn1" onClick={()=>aller("dashboard")}>Reprendre mon étude en cours</button>
     </div>}
+    <div className="gq-home2">
+    <div className="gq-home-col">
     <div className="gq-card">
       <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:6}}><div style={{fontSize:14,fontWeight:650,flex:1}}>Projets récents</div><button className="gq-link" onClick={()=>aller("projets")}>Tous les projets</button></div>
       {!lec.ok&&<div style={{fontSize:12,color:"var(--ko)",marginBottom:6}}>{lec.erreur}</div>}
-      {recents.length===0?<div style={{fontSize:12.5,color:"var(--txt3)",padding:"6px 0"}}>Aucun projet enregistré dans ce navigateur.</div>:
+      {recents.length===0?<div className="gq-vide">
+        <div style={{fontSize:13,fontWeight:600,color:"var(--txt)"}}>Aucun projet enregistré dans ce navigateur</div>
+        <div style={{fontSize:12,color:"var(--txt2)",margin:"4px 0 10px"}}>Crée une étude, importe un fichier de projet exporté, ou découvre l'outil avec l'exemple.</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}><button className="gq-btn1" onClick={nouveauProjet}>Créer un projet</button><button className="gq-btn2" onClick={()=>aller("projets")}>Importer un fichier</button><button className="gq-btn2" onClick={chargerDemo}>Ouvrir l'exemple</button></div>
+      </div>:
       <div className="gq-tblwrap"><table className="gq-tbl">
         <colgroup><col style={{width:"30%"}}/><col className="opt" style={{width:"17%"}}/><col style={{width:"9%"}}/><col style={{width:"10%"}}/><col style={{width:"11%"}}/><col style={{width:"11%"}}/><col style={{width:"12%"}}/></colgroup>
         <thead><tr><th>Projet</th><th className="opt">Modifié le</th><th>Éléments</th><th>Conformes</th><th>Sous réserves</th><th>Non conformes</th><th></th></tr></thead>
@@ -7382,15 +7401,46 @@ function PageAccueil({projet,db,aller,ouvrirProjet,nouveauProjet,chargerDemo,etu
           <td><button className="gq-btn2" onClick={()=>ouvrirProjet(p)}>Continuer</button></td>
         </tr>)}</tbody>
       </table></div>}
-      <div style={{fontSize:11,color:"var(--txt3)",marginTop:6}}>Sous réserves : éléments « à confirmer » ou « à recalculer ». Les éléments sans solution ou non vérifiables ne sont comptés dans aucune de ces colonnes.</div>
+      {recents.length>0&&<div style={{fontSize:11,color:"var(--txt3)",marginTop:6}}>Sous réserves : éléments « à confirmer » ou « à recalculer ». Les éléments sans solution ou non vérifiables ne sont comptés dans aucune de ces colonnes.</div>}
     </div>
+    {(()=>{const rq=lireRapide();const plein=x=>String(x.largeur||x.hauteur||x.compo||"").trim()!=="";const tests=rq.tests.filter(plein);
+      return <div className="gq-card">
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:6}}><div style={{fontSize:14,fontWeight:650,flex:1}}>Vérifications rapides en cours</div><button className="gq-link" onClick={()=>aller("rapide")}>Ouvrir</button></div>
+        {!tests.length?<div style={{fontSize:12.5,color:"var(--txt3)",padding:"4px 0"}}>Aucun test enregistré. Une vérification rapide se fait sans projet : dimensions, pression et composition suffisent.</div>:
+        <div className="gq-tests-l">{rq.tests.map((x,i)=>plein(x)?<button key={i} className="gq-outil" onClick={()=>{try{localStorage.setItem(CLE_RAPIDE,JSON.stringify({...rq,actif:i}));}catch(e){}aller("rapide");}}>
+          <Icone n="rapide" taille={16}/><span><strong>{x.nom||`Test ${i+1}`}</strong><span>{[x.soustype,x.largeur&&x.hauteur?`${x.largeur} × ${x.hauteur} mm`:"",x.compo].filter(Boolean).join(" · ")||"—"}</span></span>
+        </button>:null)}</div>}
+      </div>;})()}
+    {/* Références appliquées par le moteur (rappel, lecture seule) */}
+    <div className="gq-card">
+      <div style={{fontSize:14,fontWeight:650,marginBottom:8}}>Références de calcul</div>
+      <dl className="gq-refs">
+        <dt>Vitrage</dt><dd>NF DTU 39 P4 (2012) — résistance, flèche, coefficient c, tableaux α ; vérifié sur le texte de la norme</dd>
+        <dt>Vent</dt><dd>France : NF DTU 39 P4 tableau 2 (γq 1,5 inclus) ou pression imposée · Portugal : NP EN 1991-1-4</dd>
+        <dt>Allèges</dt><dd>FD DTU 39 P5 (2012) — à confirmer sur la version 2017</dd>
+        <dt>AEV</dt><dd>NF EN 12207 / 12208 / 12210 (fenêtres) · NF EN 12152 / 12154 (façades, non comparées automatiquement)</dd>
+        <dt>Acoustique</dt><dd>PV d'essai de la configuration, correction de surface selon le rapport à l'éprouvette</dd>
+      </dl>
+      <div style={{fontSize:11,color:"var(--txt3)",marginTop:6}}>Outil d'aide à la prescription, non certifié : les résultats ne remplacent pas la vérification du bureau d'études.</div>
+    </div>
+    </div>
+    <div className="gq-home-col">
     <div className="gq-card">
       <div style={{fontSize:14,fontWeight:650,marginBottom:8}}>Outils techniques</div>
       <div className="gq-outils">
         {outils.map(([id,ic,t,d])=><button key={id} className="gq-outil" onClick={()=>id==="import"?aller("elements",null,null,{importer:true}):aller(id)}><Icone n={ic} taille={17}/><span><strong>{t}</strong><span>{d}</span></span></button>)}
       </div>
     </div>
-    <div style={{fontSize:12,color:"var(--txt3)",marginTop:4}}>Découvrir l'outil : <button className="gq-link" onClick={chargerDemo}>ouvrir l'exemple de démonstration</button> (remplace l'étude ouverte, après confirmation si elle n'est pas enregistrée).</div>
+    {(()=>{const S0=db.systemes||[];const parM={};S0.forEach(x=>{parM[x.marque]=(parM[x.marque]||0)+1;});
+      const nbPV=S0.reduce((t,x)=>t+((x.tests||[]).length),0), nbAEV=S0.reduce((t,x)=>t+((x.aev||[]).length),0), nbTh=S0.reduce((t,x)=>t+((x.thermique||[]).length),0);
+      const max=Math.max(1,...Object.values(parM));
+      return <div className="gq-card">
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}><div style={{fontSize:14,fontWeight:650,flex:1}}>Base fabricants</div><button className="gq-link" onClick={()=>aller("base")}>Ouvrir la base</button></div>
+        <div className="gq-base-k"><span><strong>{S0.length}</strong> systèmes</span><span><strong>{Object.keys(parM).length}</strong> fabricants</span><span><strong>{nbPV}</strong> PV acoustiques</span><span><strong>{nbAEV}</strong> essais AEV</span><span><strong>{nbTh}</strong> lignes thermiques</span></div>
+        <div className="gq-barres">{Object.entries(parM).sort((a,b)=>b[1]-a[1]).map(([m,n])=><div key={m} className="gq-barre"><span className="m">{m}</span><span className="b"><span style={{width:`${n/max*100}%`}}></span></span><span className="n">{n}</span></div>)}</div>
+      </div>;})()}
+    </div>
+    </div>
   </div>;
 }
 
