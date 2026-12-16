@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EME Façade v2.7.1</title>
+  <title>EME Façade v2.7.2</title>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone@7.23.5/babel.min.js"></script>
@@ -149,6 +149,10 @@
       body, html { background: white !important; }
       .gq-ws { padding: 0; display: block; max-width: none; }
       .gq-content { max-width: none; }
+      @page { size: A4; margin: 12mm; }
+      .gq-presc-el, .gq-presc-detail, tr { break-inside: avoid; page-break-inside: avoid; }
+      input, select, textarea { border: none !important; background: transparent !important; }
+      input::placeholder, textarea::placeholder { color: transparent !important; }
     }
   </style>
 </head>
@@ -819,6 +823,80 @@ function ecartConfig(ce,cl,mode){
 }
 const refEssaiAEV=a=>`${a.chassis||"essai"}${a.V!=null&&a.V!==""?` [${a.V}]`:""}${a.rapport?` — ${a.rapport}`:""}`;
 const listeRefs=(l,n=3)=>l.slice(0,n).join(" ; ")+(l.length>n?` ; +${l.length-n} autre(s)`:"");
+// ── AEV v2.7.2 : air, eau et vent contrôlés séparément ───────────────────────
+// Avant : seul le vent (classe V / pression d'essai) était comparé, et le verdict
+// s'affichait sous l'intitulé « AEV » même si l'air et l'eau n'étaient pas justifiés.
+// Air (fenêtres, NF EN 12207) : classe 1 à 4, classe d'essai ≥ classe exigée.
+// Eau (fenêtres, NF EN 12208) : méthode A 1A…9A puis Exxx (> 600 Pa) ; méthode B 1B…7B.
+//   Pressions d'essai des classes (Pa) : 1:0 · 2:50 · 3:100 · 4:150 · 5:200 · 6:250 ·
+//   7:300 · 8:450 · 9:600 ; Exxx = xxx Pa (méthode A). Une classe A et une classe B
+//   ne sont pas comparées entre elles (aucune règle de correspondance appliquée).
+// Façades (NF EN 12152 / 12154 : A1–A4, AE, R4–R7, RE…) : classements d'un autre
+//   référentiel que l'exigence fenêtre « A4 E9A V3 » du CCTP → non comparés
+//   automatiquement (non vérifiable), sauf exigence absente (sans objet).
+// Exigence absente du CCTP → critère sans objet (ni conforme ni non vérifiable).
+const PRESSION_EAU_CLASSE={1:0,2:50,3:100,4:150,5:200,6:250,7:300,8:450,9:600};
+function lireClasseAir(A){const m=String(A==null?"":A).trim().match(/^A?\s*([1-4])$/i);return m?+m[1]:null;}
+// Plusieurs classes dans un même champ (« 7B/5A » : méthode B et méthode A) → liste
+function lireClassesEau(E){return String(E==null?"":E).split(/[\/;,]|\s+et\s+/).map(x=>lireClasseEau(x)).filter(Boolean);}
+function lireClasseEau(E){
+  const s=String(E==null?"":E).trim();
+  let m=s.match(/^E?\s*([1-9])\s*([AB])$/i);
+  if(m)return {methode:m[2].toUpperCase(),p:PRESSION_EAU_CLASSE[+m[1]],lib:m[1]+m[2].toUpperCase()};
+  m=s.match(/^E\s*(\d{3,4})$/i);
+  if(m&&+m[1]>600)return {methode:"A",p:+m[1],lib:"E"+m[1]};
+  return null;
+}
+function exigenceAEV(aev_min){
+  const s=String(aev_min||"");
+  const a=s.match(/(?:^|\s)A\s*([1-4])\b/i);
+  const e=s.match(/(?:^|\s)E\s*(\d{3,4}|[1-9]\s*[AB])\b/i);
+  return {air:a?+a[1]:null,eau:e?lireClasseEau("E"+e[1].replace(/\s+/g,"")):null,eauTxt:e?"E"+e[1].replace(/\s+/g,""):null};
+}
+// Verdict unanime sur une liste de valeurs (true / false / null)
+function verdictUnanime(oks){if(!oks.length)return null;if(oks.every(x=>x===true))return true;if(oks.every(x=>x===false))return false;return null;}
+function combinerAEV(criteres){
+  const app=Object.values(criteres).filter(c=>c&&c.ok!==undefined);
+  if(app.some(c=>c.ok===false))return false;
+  if(app.length&&app.every(c=>c.ok===true))return true;
+  return null;
+}
+function criteresAirEau(lignes,aev_min,isFacade){
+  const ex=exigenceAEV(aev_min);
+  const res={};
+  const refsDe=l=>listeRefs(l.map(x=>refEssaiAEV(x.a)));
+  // Air
+  if(ex.air==null)res.air={ok:undefined,note:"exigence d'air non précisée au CCTP — sans objet"};
+  else if(isFacade)res.air={ok:null,note:`exigence A${ex.air} (fenêtre, NF EN 12207) — classement façade NF EN 12152 non comparé automatiquement : à vérifier`};
+  else{
+    const v=lignes.map(x=>({x,c:lireClasseAir(x.a.A)}));
+    const lus=v.filter(y=>y.c!=null);
+    if(!lus.length)res.air={ok:null,note:`exigence A${ex.air} — perméabilité à l'air non indiquée dans les essais retenus`};
+    else{
+      const ok=verdictUnanime(lus.map(y=>y.c>=ex.air)), cs=lus.map(y=>y.c);
+      const manq=v.length-lus.length;
+      res.air={ok:manq&&ok===true?null:ok,note:`essai A${Math.min(...cs)===Math.max(...cs)?cs[0]:Math.min(...cs)+" à A"+Math.max(...cs)} / exigé A${ex.air}${manq?` (${manq} essai(s) sans valeur d'air)`:""}${ok===null&&!manq?" — essais divergents, à confirmer":""}`};
+    }
+  }
+  // Eau
+  if(ex.eau==null)res.eau={ok:undefined,note:ex.eauTxt?`exigence d'eau « ${ex.eauTxt} » illisible — à vérifier`:"exigence d'eau non précisée au CCTP — sans objet"};
+  else if(isFacade)res.eau={ok:null,note:`exigence ${ex.eau.lib} (fenêtre, NF EN 12208) — classement façade NF EN 12154 non comparé automatiquement : à vérifier`};
+  else{
+    const v=lignes.map(x=>{const l=lireClassesEau(x.a.E);return {x,c:l.find(c=>c.methode===ex.eau.methode)||l[0]||null};});
+    const lus=v.filter(y=>y.c!=null);
+    if(!lus.length)res.eau={ok:null,note:`exigence ${ex.eau.lib} — étanchéité à l'eau non indiquée dans les essais retenus`};
+    else{
+      const autreMeth=lus.filter(y=>y.c.methode!==ex.eau.methode);
+      const comp=lus.filter(y=>y.c.methode===ex.eau.methode);
+      const ok0=verdictUnanime(comp.map(y=>y.c.p>=ex.eau.p));
+      const ok=(autreMeth.length||v.length>lus.length)&&ok0!==false?null:ok0;
+      res.eau={ok,note:`essai ${[...new Set(lus.map(y=>y.c.lib))].join(" / ")} / exigé ${ex.eau.lib}${autreMeth.length?" — méthode d'essai A/B différente, non comparée":""}${v.length>lus.length?` (${v.length-lus.length} essai(s) sans valeur d'eau)`:""}${ok===null&&!autreMeth.length&&v.length===lus.length?" — essais divergents, à confirmer":""}`};
+    }
+  }
+  return res;
+}
+const libCritAEV=c=>c.ok===true?"✓":c.ok===false?"✗":c.ok===undefined?"—":"?";
+function noteAEV(cr){return ["air","eau","vent"].filter(k=>cr[k]).map(k=>`${k==="air"?"Air":k==="eau"?"Eau":"Vent"} ${libCritAEV(cr[k])} ${cr[k].note}`).join(" · ");}
 function verifAEV(sys,pression,isFacade,aev_min,el){
   if(!sys||!Array.isArray(sys.aev)||sys.aev.length===0)return {ok:null,max:null,note:"Pas d'essai AEV",essais:[]};
   const lignes=sys.aev.map(a=>({a,cl:lireConfigLibelle(a.chassis,sys)}));
@@ -838,9 +916,12 @@ function verifAEV(sys,pression,isFacade,aev_min,el){
     if(!exp.length)return {ok:null,max:null,note:`Essai(s) de ${libF} sans pression exploitable : ${listeRefs(refs)}`,essais:refs};
     const ps=exp.map(x=>x.p), pmin=Math.min(...ps), pmax=Math.max(...ps);
     const rx=listeRefs(exp.map(x=>refEssaiAEV(x.a)));
-    if(exp.every(x=>x.p>=pression))return {ok:true,max:pmin,note:`essai ${pmin} / requis ${pression} Pa — ${rx}`,essais:refs};
-    if(exp.every(x=>x.p<pression))return {ok:false,max:pmax,note:`essai ${pmax} / requis ${pression} Pa — ${rx}`,essais:refs};
-    return {ok:null,max:pmin,note:`Essais de ${libF} divergents (${pmin} à ${pmax} Pa) / requis ${pression} Pa — à confirmer avec le fabricant : ${rx}`,essais:refs};
+    const vent=exp.every(x=>x.p>=pression)?{ok:true,note:`essai ${pmin} / requis ${pression} Pa — ${rx}`}
+      :exp.every(x=>x.p<pression)?{ok:false,note:`essai ${pmax} / requis ${pression} Pa — ${rx}`}
+      :{ok:null,note:`essais de ${libF} divergents (${pmin} à ${pmax} Pa) / requis ${pression} Pa — à confirmer avec le fabricant : ${rx}`};
+    const criteres={...criteresAirEau(compat,aev_min,true),vent};
+    const nonRet=lignes.filter(x=>!compat.includes(x)).map(x=>refEssaiAEV(x.a));
+    return {ok:combinerAEV(criteres),max:vent.ok===false?pmax:pmin,note:noteAEV(criteres),essais:refs,criteres,essais_non_retenus:nonRet};
   }
   const ce=configElement(el,sys), libEl=libConfigElement(ce);
   const ev=lignes.map(x=>({...x,ecart:ecartConfig(ce,x.cl,"aev")}));
@@ -859,10 +940,13 @@ function verifAEV(sys,pression,isFacade,aev_min,el){
   const lib=cmin===cmax?`V${cmin}`:`V${cmin} à V${cmax}`;
   let req=classeVExigeeCCTP(aev_min), reqLib=req?`CCTP V${req}`:null;
   if(!req&&pression){const cv=classeVRequise(pression);req=cv.classe==="E"?6:cv.classe;reqLib=`estimé ${cv.classe==="E"?"> V5":"V"+cv.classe}`;}
-  if(!req)return {ok:null,max:cmin,note:`essai ${lib} — exigence non précisée — ${rx}`,essais:refs};
-  if(cs.every(c=>c>=req))return {ok:true,max:cmin,note:`essai ${lib} / ${reqLib} — ${rx}`,essais:refs};
-  if(cs.every(c=>c<req))return {ok:false,max:cmax,note:`essai ${lib} / ${reqLib} — ${rx}`,essais:refs};
-  return {ok:null,max:cmin,note:`Essais compatibles divergents (${lib}) / ${reqLib} — à confirmer avec le fabricant : ${rx}`,essais:refs};
+  const vent=!req?{ok:null,note:`essai ${lib} — exigence non précisée — ${rx}`}
+    :cs.every(c=>c>=req)?{ok:true,note:`essai ${lib} / ${reqLib} — ${rx}`}
+    :cs.every(c=>c<req)?{ok:false,note:`essai ${lib} / ${reqLib} — ${rx}`}
+    :{ok:null,note:`essais compatibles divergents (${lib}) / ${reqLib} — à confirmer avec le fabricant : ${rx}`};
+  const criteres={...criteresAirEau(compat,aev_min,false),vent};
+  const nonRet=ev.filter(x=>x.ecart).map(x=>`${refEssaiAEV(x.a)} (${x.ecart})`);
+  return {ok:combinerAEV(criteres),max:vent.ok===false?cmax:cmin,note:noteAEV(criteres),essais:refs,criteres,essais_non_retenus:nonRet};
 }
 
 const A3T=[[0.3,0.686],[0.5,1.143],[0.667,1.514],[1.0,2.0],[1.5,2.286],[2.0,2.357],[5.0,2.386]];
@@ -961,7 +1045,11 @@ function calcDTU39(P,larg,haut,aL,aH,tv,hSol){
   // donnait des résultats ~1000× trop grands (ex. 52 000 mm au lieu de 5,2 mm).
   const eF_requis=Math.pow((alpha*P*Math.pow(b,4))/(1.5*fMax),1/3);
   const eRequired=Math.max(e1*c,eF_requis);
-  return{e1:+e1.toFixed(2),eF_requis:+eF_requis.toFixed(2),eRequired:+eRequired.toFixed(2),alpha:+alpha.toFixed(4),c,flecheMax:+fMax.toFixed(1),aT};
+  // v2.7.2 : les champs *_brut gardent la précision complète ; toutes les comparaisons
+  // de conformité les utilisent. Les champs arrondis ne servent qu'à l'affichage
+  // (avant : e1 arrondi puis multiplié par c → 6,42 au lieu de 6,41 pour le même vitrage).
+  return{e1:+e1.toFixed(2),eF_requis:+eF_requis.toFixed(2),eRequired:+eRequired.toFixed(2),alpha:+alpha.toFixed(4),c,flecheMax:+fMax.toFixed(1),aT,
+    e1_brut:e1,eR_requis_brut:e1*c,eR_requis:+(e1*c).toFixed(2),eF_requis_brut:eF_requis,eRequired_brut:eRequired,flecheMax_brut:fMax,alpha_brut:alpha};
 }
 
 // ── COEFFICIENTS D'ÉQUIVALENCE OFFICIELS — NF DTU 39 P4, Quadros 7/8/9 ─────
@@ -1056,12 +1144,12 @@ function calcEquivalences(panes, eps3){
     const p=panes[0];
     if(p.components.length===1){
       // Monolithique simple : eR = e/ε3 ; eF = e
-      return {eR:+(p.components[0]/eps3).toFixed(2), eF:+p.components[0].toFixed(2)};
+      return {eR:+(p.components[0]/eps3).toFixed(2), eF:+p.components[0].toFixed(2), eR_brut:p.components[0]/eps3, eF_brut:p.components[0]};
     }
     // Feuilleté simple : eR = Σe/(0.9×ε2×ε3) ; eF = Σe/ε2
     const somme=p.components.reduce((a,b)=>a+b,0);
     const eps2=eps2Lamine(p.components.length);
-    return {eR:+(somme/(0.9*eps2*eps3)).toFixed(2), eF:+(somme/eps2).toFixed(2)};
+    return {eR:+(somme/(0.9*eps2*eps3)).toFixed(2), eF:+(somme/eps2).toFixed(2), eR_brut:somme/(0.9*eps2*eps3), eF_brut:somme/eps2};
   }
   // Vitrage isolant (double ou triple) : chaque panneau contribue sa propre
   // équivalence (directe si monolithique, /(0.9×ε2) ou /ε2 si feuilleté),
@@ -1077,7 +1165,7 @@ function calcEquivalences(panes, eps3){
       sumR+=somme/(0.9*eps2); sumF+=somme/eps2;
     }
   }
-  return {eR:+(sumR/(eps1*0.9*eps3)).toFixed(2), eF:+(sumF/eps1).toFixed(2)};
+  return {eR:+(sumR/(eps1*0.9*eps3)).toFixed(2), eF:+(sumF/eps1).toFixed(2), eR_brut:sumR/(eps1*0.9*eps3), eF_brut:sumF/eps1};
 }
 
 // ── VITRAGES À VÉRIFIER (résistance / flèche) ──────────────────────────────
@@ -1171,11 +1259,16 @@ function panneauxCalcul(el,sys){
     if(list.length)return list;
   }
   // 2) Façade trame régulière : entraxe × hauteur de panneau (saisie ou estimée)
+  // v2.7.2 : entraxe absent → 1350 mm et hauteur de panneau absente → répartition régulière
+  // restent proposés pour le prédimensionnement, mais le panneau est marqué estime:true
+  // (verdict « à confirmer », jamais une validation définitive).
   if(el.type==="facade"){
-    const trame=+el.trame||1350;
-    let hp=+el.haut_panneau||0;
-    if(!(hp>0)){const nb=Math.max(1,Math.ceil((H/1000)/2.2));hp=H/nb;}
-    return [{largeur:Math.round(trame),hauteur:Math.round(hp),type:"fixe",label:"panneau de trame"+(+el.haut_panneau>0?"":", hauteur estimée"),qte:1}];
+    const trSaisie=+el.trame>0, hpSaisie=+el.haut_panneau>0;
+    const trame=trSaisie?+el.trame:1350;
+    let hp=hpSaisie?+el.haut_panneau:0;
+    if(!hpSaisie){const nb=Math.max(1,Math.ceil((H/1000)/2.2));hp=H/nb;}
+    const hyp=[!trSaisie?"entraxe 1350 mm par défaut":"",!hpSaisie?"hauteur estimée":""].filter(Boolean).join(", ");
+    return [{largeur:Math.round(trame),hauteur:Math.round(hp),type:"fixe",label:"panneau de trame"+(hyp?", "+hyp:""),qte:1,estime:!trSaisie||!hpSaisie}];
   }
   // 3) Châssis fixe (éventuellement divisé en grille)
   if(el.soustype==="Fenêtre fixe"){
@@ -1195,20 +1288,25 @@ function panneauxCalcul(el,sys){
 // Résistance (Art.7-8) et flèche (Art.9) d'une composition sur une liste de vitrages.
 // Verdict = TOUS conformes. Pire cas déterminé SÉPARÉMENT pour la résistance
 // (e1×c max) et pour la flèche (eF requis max).
+// v2.7.2 : comparaisons sur les valeurs non arrondies (eR, eF, e1×c, flèche) ; la hauteur
+// du vitrage au-dessus du sol n'est plus remplacée par 3 m quand elle manque (c = 0,9
+// favorable appliqué en silence) : champ vide → c = 1,0 (cas défavorable), signalé.
+const hauteurSolProjet=projet=>{const t=String(projet&&projet.hauteur_sol!=null?projet.hauteur_sol:"").trim();return t===""?null:t;};
 function evalPanneaux(panneaux,pression,equiv,projet){
-  const hs=+projet.hauteur_sol||3;
+  const hs=hauteurSolProjet(projet);
   let pireR=null,pireF=null;
+  const eRb=equiv.eR_brut!=null?equiv.eR_brut:equiv.eR, eFb=equiv.eF_brut!=null?equiv.eF_brut:equiv.eF;
   const detail=panneaux.map(p=>{
     const d=calcDTU39(pression,p.largeur,p.hauteur,2,2,projet.type_vitrage,hs);
-    const req=+(d.e1*d.c).toFixed(2);
+    const reqB=d.eR_requis_brut;
     const pc=Math.min(p.largeur,p.hauteur)/1000;
-    const flP=equiv.eF>0?+(d.alpha*(pression/1.5)*(Math.pow(pc,4)/Math.pow(equiv.eF,3))).toFixed(2):null;
-    const row={...p,requis:req,eF_requis:d.eF_requis,fleche_max:d.flecheMax,fleche_obtenue:flP,
-      res_ok:equiv.eR>=req,
-      fleche_ok:flP!=null?flP<=d.flecheMax:equiv.eF>=d.eF_requis,
+    const flB=eFb>0?d.alpha_brut*(pression/1.5)*(Math.pow(pc,4)/Math.pow(eFb,3)):null;
+    const row={...p,requis:+reqB.toFixed(2),requis_brut:reqB,eF_requis:d.eF_requis,fleche_max:d.flecheMax,fleche_obtenue:flB!=null?+flB.toFixed(2):null,fleche_obtenue_brut:flB,
+      res_ok:eRb>=reqB,
+      fleche_ok:flB!=null?flB<=d.flecheMax_brut:eFb>=d.eF_requis_brut,
       dtu:d};
-    if(!pireR||req>pireR.requis)pireR=row;
-    if(!pireF||d.eF_requis>pireF.eF_requis)pireF=row;
+    if(!pireR||reqB>pireR.requis_brut)pireR=row;
+    if(!pireF||d.eF_requis_brut>pireF.dtu.eF_requis_brut)pireF=row;
     return row;
   });
   return {detail,pireR,pireF,resistance_ok:detail.every(r=>r.res_ok),fleche_ok:detail.every(r=>r.fleche_ok)};
@@ -1220,14 +1318,14 @@ function calcVentElement(el,projet,sys){
   if(!pression||!pan.length)return null;
   let pire=null;
   pan.forEach(p=>{
-    const d=calcDTU39(pression,p.largeur,p.hauteur,2,2,projet.type_vitrage,+projet.hauteur_sol||3);
-    if(!pire||d.eRequired>pire.dtu.eRequired)pire={panneau:p,dtu:d};
+    const d=calcDTU39(pression,p.largeur,p.hauteur,2,2,projet.type_vitrage,hauteurSolProjet(projet));
+    if(!pire||d.eRequired_brut>pire.dtu.eRequired_brut)pire={panneau:p,dtu:d};
   });
   return {...pire,nb:pan.length,pression};
 }
 function epaisseurDTUProjet(projet){
-  const vals=(projet.elements||[]).map(el=>calcVentElement(el,projet)).filter(Boolean).map(r=>r.dtu.eRequired);
-  return vals.length?Math.max(...vals)+" mm":"";
+  const vals=(projet.elements||[]).map(el=>calcVentElement(el,projet)).filter(Boolean).map(r=>r.dtu.eRequired_brut);
+  return vals.length?Math.max(...vals).toFixed(2)+" mm":"";
 }
 // Thermique — CORRIGÉ v2.6.1, complété v2.6.2. Une ligne du catalogue ne sert à
 // déclarer la conformité (ok:true) ou la non-conformité (ok:false) que si elle
@@ -1301,14 +1399,9 @@ function familleElement(el){
   if(/fen[êe]tre/i.test(st))return "fenetre";
   return null;
 }
-// PV acoustiques pertinents pour l'élément : un PV de porte ne justifie pas une fenêtre (et
-// inversement). S'il n'existe aucun PV du bon type, tous les PV du système restent utilisés.
-function testsPertinents(sys,el){
-  const t=Array.isArray(sys&&sys.tests)?sys.tests:[];
-  const estPorte=familleElement(el)==="porte";
-  const ok=t.filter(x=>(lireConfigLibelle(x.type_chassis,sys).famille==="porte")===estPorte);
-  return ok.length?ok:t;
-}
+// PV acoustiques applicables à l'élément (v2.7.2 : voir selectionPV — plus aucun repli
+// sur l'ensemble des PV du système quand aucun PV ne correspond).
+function testsPertinents(sys,el){return selectionPV(sys,el).applicables.map(x=>x.test);}
 const LIB_FAMILLE={"fenetre":"fenêtre","porte-fenetre":"porte-fenêtre","porte":"porte","coulissant":"coulissant","fixe":"châssis fixe","facade":"façade"};
 function verifThermique(sys,el,projet){
   const tout=((sys&&sys.thermique)||[]).map(lireLigneThermique).filter(x=>dansPlage(x.uw,PLAGE_UW));
@@ -1433,41 +1526,66 @@ function verifVitrage(compo,largeur_mm,hauteur_mm,sys,el,projet){
   if(isFacade){refP=plusGrand(panneaux);controle_ferrure=true;}
   else if(ouvrants.length){refP=plusGrand(ouvrants);controle_ferrure=true;}
   else {refP=plusGrand(panneaux);controle_ferrure=false;}
-  let surf=null,poids_unitaire=null,base_label="",poids_max_ref=null,poids_ok=null,poids_decoupage=null;
+  // v2.7.2 : surface et poids gardés en précision complète pour le contrôle (avant : surface
+  // arrondie à 0,01 m² puis poids → 106,2 kg au lieu de 106,3 kg, verdict favorable à tort).
+  // Châssis : la capacité de ferrure du fabricant porte sur le vantail COMPLET (vitrage +
+  // profilés + accessoires). Le poids du vitrage seul ne suffit pas à la justifier :
+  //   - vitrage seul > capacité → non conforme (démontré) ;
+  //   - sinon conforme seulement si le poids des profilés est saisi sur l'élément
+  //     (el.poids_profiles, kg par vantail) ; à défaut → non vérifiable.
+  // Façade : capacité d'appui des cales / supports de vitrage → poids du vitrage.
+  let surf=null,poids_unitaire=null,poids_brut=null,base_label="",poids_max_ref=null,poids_ok=null,poids_decoupage=null;
+  let poids_vitrage_ok=null,poids_total=null,poids_profiles=null,poids_note="";
   if(refP){
-    surf=+surfP(refP).toFixed(2);
-    poids_unitaire=+(a.poids_m2*surf).toFixed(1);
+    const surfB=surfP(refP);
+    surf=+surfB.toFixed(2);
+    poids_brut=a.poids_m2*surfB;
+    poids_unitaire=+poids_brut.toFixed(1);
     const nature=isFacade?"panneau":refP.type==="porte"?"porte":refP.type==="ouvrant"?"vantail":"fixe";
-    base_label=`${nature} ${refP.largeur}×${refP.hauteur}mm${refP.label?" ("+refP.label+")":""}`;
+    base_label=`${nature} ${refP.largeur}×${refP.hauteur}mm${refP.label?" ("+refP.label+")":""}${refP.estime?" — géométrie estimée":""}`;
     if(controle_ferrure){
-      poids_max_ref=sys&&sys.poids_max?sys.poids_max:null;
-      poids_ok=poids_max_ref?poids_unitaire<=poids_max_ref:null;
+      const cap=sys?nombreThermique(sys.poids_max):null;
+      poids_max_ref=cap!=null&&cap>0?cap:null;
+      if(poids_max_ref!=null){
+        // tolérance numérique 1e-9 kg (erreurs de représentation binaire), pas un arrondi
+        poids_vitrage_ok=poids_brut<=poids_max_ref+1e-9;
+        if(isFacade){poids_ok=poids_vitrage_ok;poids_note=`vitrage ${poids_unitaire} kg / appui ${poids_max_ref} kg`;}
+        else{
+          const pp=nombreThermique(el&&el.poids_profiles);
+          poids_profiles=pp!=null&&pp>=0?pp:null;
+          if(!poids_vitrage_ok){poids_ok=false;poids_note=`vitrage seul ${poids_unitaire} kg > capacité ${poids_max_ref} kg`;}
+          else if(poids_profiles==null){poids_ok=null;poids_note=`vitrage seul ${poids_unitaire} kg ≤ ${poids_max_ref} kg — poids des profilés et accessoires non saisi : capacité du vantail complet non justifiée`;}
+          else{poids_total=poids_brut+poids_profiles;poids_ok=poids_total<=poids_max_ref+1e-9;poids_note=`vantail complet ${(+poids_total.toFixed(1))} kg (vitrage ${poids_unitaire} + profilés ${poids_profiles}) ${poids_ok?"≤":">"} ${poids_max_ref} kg`;}
+        }
+      }else poids_note=`capacité ${isFacade?"d'appui":"de ferrure"} non renseignée pour ce système`;
     }
   }
   const nb_vantaux=isFacade?null:ouvrants.reduce((n,p)=>n+(p.qte||1),0);
 
   // Découpages possibles si un châssis ouvrant simple est trop lourd
   const modePerso=elx.mode_trame==="personnalisee"&&Array.isArray(elx.panneaux)&&elx.panneaux.length>0;
-  if(!isFacade&&!modePerso&&poids_ok===false&&poids_max_ref){
+  if(!isFacade&&!modePerso&&poids_vitrage_ok===false&&poids_max_ref){
     const L_m=largeur_mm/1000,H_m=hauteur_mm/1000,options=[];
     for(let n=2;n<=4;n++){
       const lv=L_m/n,p=+(a.poids_m2*lv*H_m).toFixed(0);
-      if(p<=poids_max_ref)options.push({label:`${n} vantaux égaux`,detail:`${(lv*1000).toFixed(0)}×${hauteur_mm}mm chacun`,poids:p});
+      if(a.poids_m2*lv*H_m<=poids_max_ref)options.push({label:`${n} vantaux égaux`,detail:`${(lv*1000).toFixed(0)}×${hauteur_mm}mm chacun`,poids:p});
     }
     for(const ratioFixe of [0.34,0.4,0.5]){
       const lo=(L_m*(1-ratioFixe))/2,p=+(a.poids_m2*lo*H_m).toFixed(0);
-      if(p<=poids_max_ref){options.push({label:`Fixe central + 2 ouvrants`,detail:`fixe ${(L_m*ratioFixe*1000).toFixed(0)}mm + 2 ouvrants ${(lo*1000).toFixed(0)}×${hauteur_mm}mm`,poids:p});break;}
+      if(a.poids_m2*lo*H_m<=poids_max_ref){options.push({label:`Fixe central + 2 ouvrants`,detail:`fixe ${(L_m*ratioFixe*1000).toFixed(0)}mm + 2 ouvrants ${(lo*1000).toFixed(0)}×${hauteur_mm}mm`,poids:p});break;}
     }
     const lvRef=refP?refP.largeur/1000:L_m;
     for(const hImp of [0.4,0.6,0.8]){
       const ho=H_m-hImp; if(ho<=0)continue;
       const p=+(a.poids_m2*lvRef*ho).toFixed(0);
-      if(p<=poids_max_ref){options.push({label:`Imposte fixe haute + ouvrant`,detail:`imposte ${(hImp*1000).toFixed(0)}mm + ouvrant ${Math.round(lvRef*1000)}×${(ho*1000).toFixed(0)}mm`,poids:p});break;}
+      if(a.poids_m2*lvRef*ho<=poids_max_ref){options.push({label:`Imposte fixe haute + ouvrant`,detail:`imposte ${(hImp*1000).toFixed(0)}mm + ouvrant ${Math.round(lvRef*1000)}×${(ho*1000).toFixed(0)}mm`,poids:p});break;}
     }
     poids_decoupage=options;
   }
 
-  const feuillure_ok=sys?(a.epaisseur_totale>=sys.epaisseur_min&&a.epaisseur_totale<=sys.epaisseur_max):null;
+  // v2.7.2 : feuillure maxi absente → non vérifiable (avant : comparaison à undefined → false)
+  const fMin=sys?nombreThermique(sys.epaisseur_min):null, fMax=sys?nombreThermique(sys.epaisseur_max):null;
+  const feuillure_ok=sys&&fMax!=null?(a.epaisseur_totale>=(fMin||0)&&a.epaisseur_totale<=fMax):null;
 
   // ── Résistance & flèche — NF DTU 39 P4 Art.7-9, sur CHAQUE vitrage ──
   let resistance_ok=null,fleche_verre_ok=null,eR_reel=null,eF_reel=null,dtu_verre=null,fleche_obtenue=null,detail_panneaux=null,base_calcul=null;
@@ -1481,7 +1599,7 @@ function verifVitrage(compo,largeur_mm,hauteur_mm,sys,el,projet){
         const ev=evalPanneaux(panneaux,pression,equiv,projet);
         resistance_ok=ev.resistance_ok; fleche_verre_ok=ev.fleche_ok;
         // Synthèse : valeurs du pire cas de CHAQUE critère
-        dtu_verre={...ev.pireR.dtu,eF_requis:ev.pireF.dtu.eF_requis,flecheMax:ev.pireF.dtu.flecheMax,alpha:ev.pireF.dtu.alpha};
+        dtu_verre={...ev.pireR.dtu,eF_requis:ev.pireF.dtu.eF_requis,eF_requis_brut:ev.pireF.dtu.eF_requis_brut,flecheMax:ev.pireF.dtu.flecheMax,flecheMax_brut:ev.pireF.dtu.flecheMax_brut,alpha:ev.pireF.dtu.alpha};
         fleche_obtenue=ev.pireF.fleche_obtenue;
         detail_panneaux=ev.detail.map(({dtu,...r})=>r);
         const nomP=p=>`${p.largeur}×${p.hauteur}mm${p.label?" ("+p.label+")":""}`;
@@ -1497,9 +1615,11 @@ function verifVitrage(compo,largeur_mm,hauteur_mm,sys,el,projet){
     isFacade,
     surface:surf,
     base_label,base_calcul,
-    poids_vantail:poids_unitaire,
+    poids_vantail:poids_unitaire,poids_brut,
     poids_max:poids_max_ref,
-    poids_ok,controle_ferrure,
+    poids_ok,controle_ferrure,poids_vitrage_ok,poids_total:poids_total!=null?+poids_total.toFixed(1):null,poids_profiles,poids_note,
+    geometrie_estimee:panneaux.some(p=>p.estime),
+    hauteur_sol_absente:hauteurSolProjet(projet||{})==null,
     poids_decoupage,
     resistance_ok, fleche_verre_ok, eR_reel, eF_reel, dtu_verre, fleche_obtenue, detail_panneaux,
     nb_vantaux,
@@ -3671,6 +3791,18 @@ function PageProjet({projet,setProjet,setPage,section="tout",elActif,setElActif}
               return <div style={{marginTop:8,fontSize:11,color:"#065f46"}}>→ Chaque vantail : <strong>{lv.toFixed(0)} × {el.hauteur} mm</strong>{lf>0?` · fixe ${(+el.larg_fixe)} mm`:""}</div>;
             })()}
           </div>}
+          {/* v2.7.2 : exigences solaires et vitrage propres à l'élément (héritées du projet si vides) + poids des profilés */}
+          <details style={{marginTop:8,padding:"8px 12px",background:"#fffbeb",borderRadius:8,border:"1px solid #fde68a"}} open={!!(el.g_max_el||el.tl_min_el||el.vit_g||el.vit_tl||el.poids_profiles)}>
+            <summary style={{fontSize:11,fontWeight:700,color:"#92400e",textTransform:"uppercase",letterSpacing:"0.05em",cursor:"pointer"}}>☀ Solaire et poids — valeurs propres à l'élément (facultatif)</summary>
+            <div style={{display:"grid",gridTemplateColumns:iF?"1fr 1fr 1fr 1fr":"1fr 1fr 1fr 1fr 1.3fr",gap:10,marginTop:8}}>
+              <div><label style={{...S.label,fontSize:10}}>g max (élément)</label><input type="text" inputMode="decimal" value={el.g_max_el||""} placeholder={projet.g_max?`projet : ${projet.g_max}`:"non exigé"} onChange={e=>updEl(i,"g_max_el",e.target.value)} style={S.input}/></div>
+              <div><label style={{...S.label,fontSize:10}}>TL min % (élément)</label><input type="text" inputMode="decimal" value={el.tl_min_el||""} placeholder={projet.tl_min?`projet : ${projet.tl_min}`:"non exigé"} onChange={e=>updEl(i,"tl_min_el",e.target.value)} style={S.input}/></div>
+              <div><label style={{...S.label,fontSize:10}}>g du vitrage</label><input type="text" inputMode="decimal" value={el.vit_g||""} placeholder={projet.controle_fs?`projet : ${projet.controle_fs}`:"non renseigné"} onChange={e=>updEl(i,"vit_g",e.target.value)} style={S.input}/></div>
+              <div><label style={{...S.label,fontSize:10}}>TL du vitrage %</label><input type="text" inputMode="decimal" value={el.vit_tl||""} placeholder={projet.controle_tl?`projet : ${projet.controle_tl}`:"non renseigné"} onChange={e=>updEl(i,"vit_tl",e.target.value)} style={S.input}/></div>
+              {!iF&&<div><label style={{...S.label,fontSize:10}}>Poids profilés + accessoires / vantail (kg)</label><input type="text" inputMode="decimal" value={el.poids_profiles||""} placeholder="fabricant" onChange={e=>updEl(i,"poids_profiles",e.target.value)} style={S.input}/></div>}
+            </div>
+            <div style={{fontSize:10,color:"#92400e",marginTop:4}}>Vide = valeur du projet (étapes Projet et Contrôle solaire). {!iF&&"Le poids des profilés permet de justifier la capacité de ferrure du vantail complet (sinon : non vérifiable)."}</div>
+          </details>
           {/* Grille de carreaux fixes — pour un châssis entièrement fixe divisé par montants/traverses */}
           {!iF&&!el.chassis_compose&&el.soustype==="Fenêtre fixe"&&<div style={{marginTop:8,padding:"10px 12px",background:"#eef2ff",borderRadius:8,border:"1px solid #c7d2fe"}}>
             <div style={{fontSize:11,fontWeight:700,color:"#3730a3",textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:8}}>▦ Grille de carreaux (montants/traverses)</div>
@@ -3802,7 +3934,7 @@ function PageVent({projet,setProjet,setPage}){
             <details style={{marginBottom:8}}>
               <summary style={{fontSize:11,color:"#9ca3af",cursor:"pointer",userSelect:"none"}}>Voir le détail du calcul DTU 39</summary>
               <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginTop:8,padding:"10px 12px",background:"#f9fafb",borderRadius:8}}>
-                <div><div style={{fontSize:10,color:"#6b7280"}}>Résistance (e1×c, Art.7-8)</div><div style={{fontSize:14,fontWeight:700,color:"#1a1a2e"}}>{(dtu.e1*dtu.c).toFixed(2)} mm</div></div>
+                <div><div style={{fontSize:10,color:"#6b7280"}}>Résistance (e1×c, Art.7-8)</div><div style={{fontSize:14,fontWeight:700,color:"#1a1a2e"}}>{dtu.eR_requis} mm</div></div>
                 <div><div style={{fontSize:10,color:"#6b7280"}}>Flèche (déformation ≤ {dtu.flecheMax}mm, Art.9)</div><div style={{fontSize:14,fontWeight:700,color:"#1a1a2e"}}>{dtu.eF_requis} mm</div></div>
                 <div><div style={{fontSize:10,color:"#6b7280"}}>Retenu (le plus grand)</div><div style={{fontSize:14,fontWeight:700,color:"#059669"}}>{dtu.eRequired} mm</div></div>
               </div>
@@ -3818,9 +3950,284 @@ function PageVent({projet,setProjet,setPage}){
   </div>;
 }
 
+// ══ ÉVALUATION D'UN SYSTÈME POUR UN ÉLÉMENT (v2.7.2) ═══════════════════════
+// Toutes les règles de conformité du comparateur sont ici (fonction pure, testée par
+// l'autotest). Chaque critère vaut true (conforme, justifié), false (incompatibilité
+// démontrée), null (non vérifiable : justificatif ou donnée manquant) ou undefined
+// (sans objet : exigence absente ou critère non applicable à l'élément).
+// Classement explicable, sans score global :
+//   niveau 1 = tous les critères applicables justifiés ;
+//   niveau 2 = aucune incompatibilité, mais des justificatifs manquent ;
+//   niveau 3 = incompatibilités liées au seul vitrage (feuillure, poids, résistance,
+//              flèche, allège) : solution à modifier ;
+//   niveau 4 = incompatibilité du système (acoustique, AEV, thermique, solaire,
+//              domaine d'emploi, DTA) : incompatibilité critique.
+const CRIT_COMPOSITION=["feuillure","poids","resistance","fleche","allege"];
+const LIB_CRIT={acoustique:"Acoustique",thermique:"Thermique Uw",solaire:"Solaire g / TL",aev:"AEV (air, eau, vent)",feuillure:"Feuillure",poids:"Poids",resistance:"Résistance DTU 39",fleche:"Flèche DTU 39",domaine:"Domaine d'emploi",dta:"DTA",allege:"Allège"};
+const LIB_NIVEAU={1:"Solution entièrement justifiée",2:"Sans incompatibilité — justificatifs manquants",3:"À modifier (vitrage)",4:"Incompatibilité critique"};
+const etatCrit=ok=>ok===true?"conforme":ok===false?"non_conforme":ok===undefined?"sans_objet":"non_verifiable";
+// Correction acoustique de surface (règle GlassIQ, inchangée jusqu'à 2 × : −1 dB ≤ 1,5 ×,
+// −2 dB ≤ 2 ×, −3 dB au-delà). v2.7.2 : plafonnée à 2,5 × la surface de l'éprouvette
+// (seuils des tableaux d'extrapolation publiés avec les PV selon NF EN 14351-1) ; au-delà,
+// ou si une surface manque, le PV n'est pas extrapolé (acoustique non vérifiable).
+// Règle à confirmer avec NF EN 14351-1, annexe B.
+function correctionSurface(surfEl,surfEssai){
+  if(!(surfEl>0))return {corr:null,motif:"dimensions de l'élément non saisies : correction de surface non déterminée"};
+  if(!(surfEssai>0))return {corr:null,motif:"dimensions de l'éprouvette non indiquées dans le PV : correction de surface non déterminée"};
+  if(surfEl<=surfEssai+1e-9)return {corr:0,motif:""};
+  const r=surfEl/surfEssai;
+  if(r<=1.5)return {corr:-1,motif:""};
+  if(r<=2)return {corr:-2,motif:""};
+  if(r<=2.5)return {corr:-3,motif:""};
+  return {corr:null,motif:`surface ${r.toFixed(1).replace(".",",")} × celle de l'éprouvette : au-delà de 2,5 ×, extrapolation non couverte`};
+}
+function surfaceAcoustique(el,sys){
+  const L=+el.largeur||0,H=+el.hauteur||0;
+  if(!(L>0&&H>0))return null;
+  if(el.type==="facade"){const pan=panneauxCalcul(el,sys);return pan.length?Math.max(...pan.map(p=>p.largeur*p.hauteur/1e6)):null;}
+  return (L/1000)*(H/1000);
+}
+// Sélection des PV acoustiques : un PV ne justifie un élément que si sa configuration
+// correspond (mêmes règles que l'AEV : famille, ouverture, nombre de vantaux, fixe
+// latéral, variante). Façade : PV de façade du même type (rideau / VEC / VEP /
+// verrière), hors PV d'ouvrant seul ; ouvrants de l'élément non couverts par un PV
+// de parties fixes → réserve. Sans PV applicable : aucun PV n'est substitué (v2.7.1
+// retournait alors tous les PV du système) — les PV restants sont « indicatifs ».
+function selectionPV(sys,el){
+  const tests=Array.isArray(sys&&sys.tests)?sys.tests:[];
+  const app=[],ind=[];
+  if(!el)return {applicables:app,indicatifs:tests.map(t=>({test:t,motif:"élément non transmis"}))};
+  if(el.type==="facade"){
+    const st=String(el.soustype||"");
+    const typeF=/verri[èe]re/i.test(st)?"verriere":/\bVEC\b/i.test(st)?"VEC":/\bVEP\b/i.test(st)?"VEP":"rideau";
+    const sysFacade=/fa[çc]ade/i.test(String(sys.famille||""));
+    const nbOuv=+el.nb_ouvrants>0&&!/aucun/i.test(String(el.type_ouvrant||""))?+el.nb_ouvrants:0;
+    tests.forEach(t=>{
+      const cl=lireConfigLibelle(t.type_chassis,sys);
+      if(cl.ouvrantSeul)return ind.push({test:t,motif:"PV d'ouvrant seul — ne justifie pas la façade"});
+      if(!(cl.famille==="facade"||sysFacade))return ind.push({test:t,motif:"PV hors façade"});
+      const okType=typeF==="verriere"?cl.verriere:typeF==="VEC"?cl.vec:typeF==="VEP"?cl.vep:!(cl.verriere||cl.vec||cl.vep);
+      if(!okType)return ind.push({test:t,motif:"PV d'un autre type de façade (rideau / VEC / VEP / verrière)"});
+      app.push({test:t,reserve:nbOuv?`PV sur parties fixes : ${nbOuv} ouvrant(s) de l'élément non couvert(s) par ce PV`:""});
+    });
+  }else{
+    const ce=configElement(el,sys);
+    tests.forEach(t=>{
+      const e=ecartConfig(ce,lireConfigLibelle(t.type_chassis,sys),"aev");
+      if(e)ind.push({test:t,motif:`configuration du PV (« ${t.type_chassis||"non indiquée"} ») différente de l'élément : ${e}`});
+      else app.push({test:t,reserve:""});
+    });
+  }
+  return {applicables:app,indicatifs:ind};
+}
+const lireNombreTexte=v=>nombreThermique(String(v==null?"":v).replace(/%/g,"").trim());
+// Exigences solaires : valeur de l'élément si saisie, sinon celle du projet.
+// Caractéristiques du vitrage : valeur de l'élément si saisie, sinon Contrôle solaire.
+function controleSolaire(el,projet){
+  const choix=(vEl,vPr)=>String(vEl==null?"":vEl).trim()!==""?{v:vEl,src:"élément"}:{v:vPr,src:"projet"};
+  const gMax=choix(el&&el.g_max_el,projet&&projet.g_max), tlMin=choix(el&&el.tl_min_el,projet&&projet.tl_min);
+  const gV=choix(el&&el.vit_g,projet&&projet.controle_fs), tlV=choix(el&&el.vit_tl,projet&&projet.controle_tl);
+  const n=x=>lireNombreTexte(x.v);
+  const gm=n(gMax), tm=n(tlMin), g=n(gV), tl=n(tlV);
+  const fmt=x=>String(x).replace(".",",");
+  const crit=(exTxt,ex,val,ok,lib,unite,sens)=>{
+    if(String(exTxt.v==null?"":exTxt.v).trim()==="")return {ok:undefined,note:`${lib} : pas d'exigence — sans objet`};
+    if(ex==null)return {ok:null,note:`${lib} : exigence « ${exTxt.v} » illisible`};
+    if(val==null)return {ok:null,note:`${lib} exigé ${sens} ${fmt(ex)}${unite} (${exTxt.src}) — valeur du vitrage non renseignée`};
+    return {ok,note:`${lib} vitrage ${fmt(val)}${unite} ${ok?"respecte":"ne respecte pas"} ${sens} ${fmt(ex)}${unite} (exigence ${exTxt.src})`};
+  };
+  const cg=crit(gMax,gm,g,g!=null&&gm!=null&&g<=gm+1e-9,"g","","≤");
+  const ct=crit(tlMin,tm,tl,tl!=null&&tm!=null&&tl>=tm-1e-9,"TL"," %","≥");
+  const app=[cg,ct].filter(c=>c.ok!==undefined);
+  const ok=!app.length?undefined:app.some(c=>c.ok===false)?false:app.every(c=>c.ok===true)?true:null;
+  return {ok,g:cg,tl:ct,note:[cg,ct].map(c=>c.note).join(" · ")};
+}
+// Sécurité allège : la composition seule ne prouve pas la classe 1B1 de l'ouvrage posé.
+// Composition incompatible → false ; compatible → null (« à confirmer » : classement
+// EN 12600 documenté, position du feuilleté, pose et prise en feuillure à justifier).
+function controleAllege(el,compo){
+  const va=verifAllege(el);
+  if(va.inconnue)return {ok:null,note:va.detail,etat:"non_verifiable"};
+  if(!va.protection_requise)return {ok:undefined,note:va.exigence,etat:"sans_objet"};
+  if(el.allege_opaque)return {ok:null,note:`${va.exigence} — ${va.detail}`,etat:"a_confirmer"};
+  if(!compo)return {ok:null,note:"aucune composition retenue — face intérieure feuilletée ≥ 44.2 exigée",etat:"non_verifiable"};
+  const fa=verifFeuilleteAllege(compo);
+  if(fa.ok===false)return {ok:false,note:fa.texte,etat:"non_conforme"};
+  if(fa.ok==null)return {ok:null,note:fa.texte,etat:"non_verifiable"};
+  return {ok:null,note:`${fa.texte} (composition) — classement 1B1 EN 12600 du vitrage, pose et prise en feuillure à justifier par le fabricant / le bureau d'études`,etat:"a_confirmer"};
+}
+function compterCriteres(crit){
+  const v=Object.values(crit).map(c=>c.ok);
+  return {conformes:v.filter(x=>x===true).length,nonConformes:v.filter(x=>x===false).length,nonVerifiables:v.filter(x=>x===null).length,sansObjet:v.filter(x=>x===undefined).length};
+}
+function niveauSolution(crit){
+  const ks=Object.keys(crit), ko=ks.filter(k=>crit[k].ok===false), nv=ks.filter(k=>crit[k].ok===null);
+  if(!ko.length)return nv.length?2:1;
+  return ko.every(k=>CRIT_COMPOSITION.includes(k))?3:4;
+}
+function evalSysteme(sys,el,projet,opts){
+  const pDiag=diagPressionProjet(projet), pression=pDiag.pression;
+  const geo=controleGeometrie(el);
+  const ratrTxt=String(el.ratr==null?"":el.ratr).trim(), ratr=ratrTxt?lireNombreTexte(ratrTxt):null;
+  const surf=geo.ok&&geo.complet?surfaceAcoustique(el,sys):null;
+  const sel=selectionPV(sys,el);
+  // Compositions candidates : PV applicables (valeur la plus défavorable par composition)
+  const parCompo={};
+  sel.applicables.forEach(({test,reserve})=>{
+    const st=((+test.dim_L||0)/1000)*((+test.dim_H||0)/1000);
+    const cs=correctionSurface(surf,st);
+    (test.vitrages||[]).forEach(v=>{
+      const rw=+v.rwctr;if(!isFinite(rw))return;
+      const rc=cs.corr==null?null:rw+cs.corr;
+      const k=v.composition, prev=parCompo[k];
+      const cand={...v,rc,corr:cs.corr,test,reserve,motif:cs.motif,statut:"applicable"};
+      if(!prev||(rc!=null&&(prev.rc==null||rc<prev.rc)))parCompo[k]=cand;
+    });
+  });
+  let entrees=Object.values(parCompo);
+  if(opts&&opts.compo){
+    const k=entrees.find(e=>e.composition===opts.compo);
+    entrees=k?[k]:[{composition:opts.compo,rc:null,corr:null,test:null,reserve:"",motif:"aucun PV applicable avec cette composition",statut:"sans_pv"}];
+  }
+  if(!entrees.length){
+    const vu={};
+    sel.indicatifs.forEach(({test,motif})=>(test.vitrages||[]).forEach(v=>{if(!vu[v.composition])vu[v.composition]={...v,rc:null,corr:null,test,reserve:"",motif,statut:"indicatif",rwctr_indicatif:+v.rwctr};}));
+    entrees=Object.values(vu);
+  }
+  if(!entrees.length)entrees=[{composition:null,rc:null,corr:null,test:null,reserve:"",motif:"aucun PV acoustique pour ce système",statut:"sans_pv"}];
+  // Critères indépendants de la composition
+  const uwTxt=String(projet.uw_max==null?"":projet.uw_max).trim();
+  const th=verifThermique(sys,el,projet);
+  const cTh=!uwTxt?{ok:undefined,note:"Uw max non précisé — sans objet"}:{ok:th.ok,note:th.court||th.note};
+  const cSol=(()=>{const s=controleSolaire(el,projet);return {ok:s.ok,note:s.note};})();
+  const aev=verifAEV(sys,pression,el.type==="facade",projet.aev_min,el);
+  const cAev={ok:aev.ok,note:aev.note,aev};
+  const vd=verifDimensions(sys,+el.largeur,+el.hauteur,el);
+  const domaineSansObjet=el.type==="facade"||el.chassis_compose||el.soustype==="Fenêtre fixe";
+  const cDim=domaineSansObjet&&vd.statut==="aucune"?{ok:undefined,note:"domaine d'emploi des châssis ouvrants : sans objet pour cet élément"}
+    :{ok:vd.statut==="hors"?false:vd.statut==="ok"?true:null,note:vd.texte||"aucun domaine d'emploi fabricant exploitable"};
+  const dta=statutDTA(sys.validite);
+  const cDta=estPortugal(projet)?{ok:undefined,note:"Portugal : marquage CE, pas de DTA"}
+    :{ok:dta.statut==="expire"?false:dta.statut==="inconnu"?null:true,note:dta.texte};
+  const candidats=entrees.map(m=>{
+    const v=m.composition&&geo.ok?verifVitrage(m.composition,+el.largeur||0,+el.hauteur||0,sys,el,projet):null;
+    let cAc;
+    if(m.statut==="sans_pv")cAc={ok:null,note:`${m.motif} — acoustique non justifiée`};
+    else if(m.statut==="indicatif")cAc={ok:null,note:`acoustique non justifiée — ${m.motif} (valeur indicative RA,tr ${m.rwctr_indicatif} dB, PV ${m.test.rapport||"—"})`};
+    else if(m.rc==null)cAc={ok:null,note:`PV ${m.test.rapport||"—"} : ${m.motif}`};
+    else if(ratrTxt&&ratr==null)cAc={ok:null,note:`RA,tr requis « ${ratrTxt} » illisible — exigence à corriger`};
+    else if(ratr==null)cAc={ok:undefined,note:`RA,tr requis non renseigné — sans objet (PV ${m.test.rapport||"—"} : ${m.rc} dB)`};
+    else if(m.rc<ratr)cAc={ok:false,note:`${m.rc} dB < ${ratr} dB requis (PV ${m.test.rapport||"—"}${m.corr?`, correction ${m.corr} dB`:""})`};
+    else if(m.reserve)cAc={ok:null,note:`${m.rc} dB ≥ ${ratr} dB, mais ${m.reserve} (PV ${m.test.rapport||"—"})`};
+    else cAc={ok:true,note:`${m.rc} dB ≥ ${ratr} dB (PV ${m.test.rapport||"—"}${m.corr?`, correction ${m.corr} dB`:""})`};
+    const nc=(ok,note)=>({ok,note});
+    const sansCompo=!m.composition?"aucune composition proposée (pas de PV) — utiliser le vérificateur libre":!geo.ok?"géométrie incohérente":!v?`composition « ${m.composition} » non analysable automatiquement`:"";
+    const estim=v&&v.geometrie_estimee?" — géométrie estimée (hauteur de panneau / entraxe), à confirmer":"";
+    const crit={
+      acoustique:cAc,
+      thermique:cTh,
+      solaire:cSol,
+      aev:cAev,
+      feuillure:v?nc(v.feuillure_ok,v.feuillure_ok==null?"feuillure du système non renseignée":`${v.epaisseur_totale} mm (feuillure ${libFeuillure(v.feuillure_min,v.feuillure_max)} mm)`):nc(null,sansCompo),
+      poids:v?nc(v.controle_ferrure===false?undefined:v.poids_ok,v.controle_ferrure===false?"fixe : pas de ferrure":(v.poids_note||"poids non calculé")):nc(null,sansCompo),
+      resistance:v?nc(v.resistance_ok===true&&v.geometrie_estimee?null:v.resistance_ok,v.dtu_verre?`eR ${v.eR_reel} mm / requis ${v.dtu_verre.eR_requis} mm${estim}`:(pDiag.ok?(geo.complet?"non calculée":"dimensions non saisies"):pDiag.message)):nc(null,sansCompo),
+      fleche:v?nc(v.fleche_verre_ok===true&&v.geometrie_estimee?null:v.fleche_verre_ok,v.dtu_verre?`eF ${v.eF_reel} mm / requis ${v.dtu_verre.eF_requis} mm${estim}`:(pDiag.ok?(geo.complet?"non calculée":"dimensions non saisies"):pDiag.message)):nc(null,sansCompo),
+      domaine:cDim,
+      dta:cDta,
+      allege:(()=>{const a=controleAllege(el,m.composition);return {ok:a.ok,note:a.note,etat:a.etat};})(),
+    };
+    const n=compterCriteres(crit), niveau=niveauSolution(crit);
+    const rangAc=m.statut==="applicable"&&m.rc!=null?0:m.statut==="applicable"?1:m.statut==="indicatif"?2:3;
+    return {m,v,crit,n,niveau,rangAc};
+  });
+  candidats.sort((a,b)=>a.niveau-b.niveau||a.n.nonConformes-b.n.nonConformes||a.n.nonVerifiables-b.n.nonVerifiables||a.rangAc-b.rangAc||((a.m.rc==null?999:a.m.rc)-(b.m.rc==null?999:b.m.rc)));
+  const best=candidats[0];
+  const motifs=Object.keys(best.crit).filter(k=>best.crit[k].ok===false||best.crit[k].ok===null).map(k=>`${best.crit[k].ok===false?"✗":"?"} ${LIB_CRIT[k]} : ${best.crit[k].note}`);
+  return {sys,best,candidats,niveau:best.niveau,n:best.n,motifs,aev,th,vd,
+    pvApplicables:sel.applicables.map(x=>x.test.rapport),pvNonApplicables:sel.indicatifs.map(x=>`${x.test.rapport||"—"} (${x.motif})`)};
+}
+// Systèmes de la typologie de l'élément (façade / châssis battant / coulissant)
+function systemesTypologie(db,el){
+  return (db.systemes||[]).filter(sys=>{
+    if(el.type==="facade")return sys.famille==="Façade";
+    if(sys.famille==="Façade")return false;
+    const estC=/coulissant/i.test(el.soustype||"");
+    return estC===(sys.famille==="Coulissant");
+  });
+}
+function trierEvaluations(list){
+  return list.slice().sort((a,b)=>a.niveau-b.niveau||a.n.nonConformes-b.n.nonConformes||a.n.nonVerifiables-b.n.nonVerifiables||a.best.rangAc-b.best.rangAc||((a.best.m.rc==null?999:a.best.m.rc)-(b.best.m.rc==null?999:b.best.m.rc)));
+}
+const MODES_RECHERCHE={strict:{lib:"Conformité stricte",aide:"tous les critères applicables justifiés",max:1},technique:{lib:"Recherche technique",aide:"sans incompatibilité démontrée, justificatifs manquants signalés",max:2},libre:{lib:"Recherche libre",aide:"tous les systèmes de la typologie, avec leurs performances disponibles",max:4}};
+
 // Champs de prescription alimentés par le comparateur
 const CHAMPS_COMPARATEUR=["gamme","vitrage","rw","rwctr","rapport","correction","uw","aev","epaisseur_dtu","epaisseur_reelle","poids_m2","poids_vantail"];
 
+// Détail mécanique d'un vitrage sur un élément (comparateur) — v2.7.2 : valeurs affichées
+// arrondies, verdicts issus des valeurs non arrondies ; poids du vitrage distingué du
+// poids du vantail complet ; hypothèses (géométrie estimée, hauteur / sol absente) visibles.
+function DetailVitrage({v,pDiag}){
+  const rouge="#991b1b",vert="#059669";
+  const sym=ok=>ok===false?"✗":ok===true?"✓":"?";
+  return <div style={{marginTop:8,padding:"8px 12px",background:"#f9fafb",borderRadius:8,border:"1px solid #e5e7eb"}}>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,alignItems:"start"}}>
+      <div>
+        <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>ÉPAISSEUR RÉELLE</div>
+        <div style={{fontSize:13,fontWeight:700,color:v.feuillure_ok===false?rouge:"#1a1a2e"}}>{v.epaisseur_totale} mm {sym(v.feuillure_ok)}</div>
+        <div style={{fontSize:10,color:"#9ca3af"}}>{v.type} · feuillure {v.feuillure_max!=null?libFeuillure(v.feuillure_min,v.feuillure_max)+" mm":"non renseignée"}</div>
+      </div>
+      <div>
+        <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>MASSE DU VITRAGE</div>
+        <div style={{fontSize:13,fontWeight:700,color:"#1a1a2e"}}>{v.poids_m2} kg/m²</div>
+        <div style={{fontSize:10,color:"#9ca3af"}}>{v.nb_verres} verre{v.nb_verres>1?"s":""}{v.lames_air.length?" · lame "+v.lames_air.join("+")+"mm":""}</div>
+      </div>
+      <div>
+        <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>{v.isFacade?"POIDS DU VITRAGE / PANNEAU":v.controle_ferrure===false?"POIDS DU VITRAGE / FIXE":"POIDS DU VITRAGE / VANTAIL"}{v.surface!=null?` (${v.surface} m²)`:""}</div>
+        <div style={{fontSize:13,fontWeight:700,color:v.poids_ok===false?rouge:v.poids_ok?vert:"#1a1a2e"}}>{v.poids_vantail!=null?`${v.poids_vantail} kg`:"—"} {v.controle_ferrure===false?"":sym(v.poids_ok)}</div>
+        <div style={{fontSize:10,color:"#9ca3af"}}>{v.base_label}{v.poids_note?` · ${v.poids_note}`:""}</div>
+      </div>
+      <div>
+        {v.poids_ok===false&&<div style={{fontSize:11,color:rouge,fontWeight:600}}>⚠ {v.isFacade?"Panneau trop lourd pour l'appui":"Vantail trop lourd pour la ferrure"}</div>}
+        {v.feuillure_ok===false&&<div style={{fontSize:11,color:rouge,fontWeight:600}}>⚠ Épaisseur incompatible feuillure</div>}
+        {v.resistance_ok===false&&<div style={{fontSize:11,color:rouge,fontWeight:600}}>⚠ Résistance au vent insuffisante (Art.8)</div>}
+        {v.fleche_verre_ok===false&&<div style={{fontSize:11,color:rouge,fontWeight:600}}>⚠ Flèche du vitrage excessive (Art.9)</div>}
+        {(v.resistance_ok==null||v.fleche_verre_ok==null)&&<div style={{fontSize:11,color:"#6b7280",fontWeight:600}}>? Résistance / flèche non vérifiées{pDiag&&!pDiag.ok?` — ${pDiag.court}`:""}</div>}
+        {v.geometrie_estimee&&<div style={{fontSize:11,color:"#b54708",fontWeight:600}}>⚠ Géométrie estimée : résultat à confirmer</div>}
+        {v.hauteur_sol_absente&&<div style={{fontSize:11,color:"#b54708",fontWeight:600}}>Hauteur du vitrage / sol non renseignée : c = 1,0</div>}
+      </div>
+    </div>
+    {v.dtu_verre&&<div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #e5e7eb",display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:10}}>
+      <div>
+        <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>RÉSISTANCE AU VENT (Art.8)</div>
+        <div style={{fontSize:13,fontWeight:700,color:v.resistance_ok===false?rouge:vert}}>eR = {v.eR_reel} mm {sym(v.resistance_ok)}</div>
+        <div style={{fontSize:10,color:"#9ca3af"}}>requis ≥ {v.dtu_verre.eR_requis} mm (e1 × c, c = {v.dtu_verre.c})</div>
+      </div>
+      <div>
+        <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>FLÈCHE DU VITRAGE (Art.9)</div>
+        <div style={{fontSize:13,fontWeight:700,color:v.fleche_verre_ok===false?rouge:vert}}>eF = {v.eF_reel} mm {sym(v.fleche_verre_ok)}</div>
+        <div style={{fontSize:10,color:"#9ca3af"}}>requis ≥ {v.dtu_verre.eF_requis} mm (déformation ≤ {v.dtu_verre.flecheMax} mm)</div>
+        {v.fleche_obtenue!=null&&<div style={{fontSize:10,color:v.fleche_verre_ok===false?rouge:vert,fontWeight:600,marginTop:2}}>↳ flèche obtenue : {v.fleche_obtenue} mm / {v.dtu_verre.flecheMax} mm {sym(v.fleche_verre_ok)}</div>}
+      </div>
+    </div>}
+    {v.base_calcul&&<div style={{fontSize:10,color:"#6b7280",marginTop:6}}>Résistance / flèche calculées sur : {v.base_calcul}</div>}
+    {v.detail_panneaux&&v.detail_panneaux.length>1&&<div style={{marginTop:8,padding:"8px 12px",background:"#faf5ff",borderRadius:8,border:"1px solid #e9d5ff",overflowX:"auto"}}>
+      <div style={{fontSize:11,fontWeight:700,color:"#6b21a8",marginBottom:6}}>📋 Détail par partie ({v.detail_panneaux.length} types de panneaux)</div>
+      <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+        <thead><tr style={{color:"#6b7280",textAlign:"left"}}><th style={{padding:"3px 6px"}}>Partie</th><th style={{padding:"3px 6px"}}>Dim.</th><th style={{padding:"3px 6px"}}>Qté</th><th style={{padding:"3px 6px"}}>Requis</th><th style={{padding:"3px 6px"}}>eR={v.eR_reel}</th><th style={{padding:"3px 6px"}}>Flèche</th><th style={{padding:"3px 6px"}}>/adm.</th></tr></thead>
+        <tbody>{v.detail_panneaux.map((d,di)=><tr key={di} style={{borderTop:"1px solid #f3e8ff"}}>
+          <td style={{padding:"3px 6px"}}>{d.type==="ouvrant"?"🔓 ouvrant":d.type==="porte"?"🚪 porte":"▢ fixe"}{d.label?` ${d.label}`:""}</td>
+          <td style={{padding:"3px 6px",fontFamily:"monospace"}}>{d.largeur}×{d.hauteur}</td><td style={{padding:"3px 6px"}}>{d.qte}</td>
+          <td style={{padding:"3px 6px"}}>≥{d.requis} mm</td><td style={{padding:"3px 6px",fontWeight:700,color:d.res_ok?vert:rouge}}>{d.res_ok?"✓":"✗"}</td>
+          <td style={{padding:"3px 6px"}}>{d.fleche_obtenue!=null?d.fleche_obtenue+" mm":"—"}</td>
+          <td style={{padding:"3px 6px",fontWeight:700,color:d.fleche_ok===false?rouge:d.fleche_ok?vert:"#9ca3af"}}>{d.fleche_ok===false?"✗":d.fleche_ok?"✓":"—"}/{d.fleche_max} mm</td></tr>)}</tbody>
+      </table>
+    </div>}
+    {v.poids_decoupage&&v.poids_decoupage.length>0&&<div style={{marginTop:8,padding:"8px 12px",background:"#eff6ff",borderRadius:8,border:"1px solid #bfdbfe"}}>
+      <div style={{fontSize:11,fontWeight:700,color:"#1e40af",marginBottom:6}}>💡 Découpages où le vitrage seul passe sous {v.poids_max} kg/vantail (profilés à ajouter) :</div>
+      {v.poids_decoupage.map((opt,oi)=><div key={oi} style={{fontSize:12,color:"#1e3a8a"}}><strong>{opt.label}</strong> — {opt.detail} · vitrage {opt.poids} kg</div>)}
+    </div>}
+  </div>;
+}
 // ── PAGE 3 : COMPARATEUR MULTI-CRITÈRES ───────────────────────────────────
 function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyses,setAnalyse,empDB}){
   // v2.7 : élément actif partagé avec les autres modules ; résultats conservés par
@@ -3840,94 +4247,58 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
   const geoEl=el?controleGeometrie(el):null;
   const pDiag=diagPressionProjet(projet);
 
+  const [mode,setMode]=useEtatModule("comparateur.mode","technique");
+  const [confirme,setConfirme]=useState(null);// clé « sysId|composition » en attente de confirmation (variante non conforme)
   const chercher=async()=>{
     if(!el||!controleGeometrie(el).ok)return;
     setLoading(true);
     await new Promise(r=>setTimeout(r,200));
-    const ratr=parseInt(el.ratr)||36;
-    // Surface de référence pour la correction acoustique : châssis entier ; pour une
-    // façade, le plus grand vitrage (les PV façade portent sur des modules, pas 40 m²).
-    let surf=null;
-    if(el.largeur&&el.hauteur){
-      if(el.type==="facade"){const pan=panneauxCalcul(el);surf=pan.length?Math.max(...pan.map(p=>p.largeur*p.hauteur/1e6)):null;}
-      else surf=(+el.largeur/1000)*(+el.hauteur/1000);
-    }
-    const va=verifAllege(el);
-    const allegeReq=va.protection_requise&&!el.allege_opaque;
-    const solutions=[];
-    for(const sys of db.systemes){
-      if(!Array.isArray(sys.tests)||sys.tests.length===0)continue;
-      if(el.type==="facade"&&sys.famille!=="Façade")continue;
-      if(el.type==="chassis"&&sys.famille==="Façade")continue;
-      // Un système Coulissant n'est pas fabricable en ouvrant battant (OB/OF) et inversement.
-      if(el.type==="chassis"){
-        const estCoulissant=/coulissant/i.test(el.soustype||"");
-        const sysEstCoulissant=sys.famille==="Coulissant";
-        if(estCoulissant!==sysEstCoulissant)continue;
-      }
-      const bpc={};
-      for(const test of testsPertinents(sys,el)){
-        const st=((+test.dim_L||0)/1000)*((+test.dim_H||0)/1000);let corr=0;
-        if(surf&&st>0&&surf>st){const r=surf/st;if(r<=1.5)corr=-1;else if(r<=2.0)corr=-2;else corr=-3;}
-        for(const v of (test.vitrages||[])){
-          const rc=(+v.rwctr)+corr;
-          if(isFinite(rc)&&rc>=ratr){const k=v.composition;if(!bpc[k]||rc<bpc[k].rc)bpc[k]={...v,rc,corr,test};}
-        }
-      }
-      const matches=Object.values(bpc).sort((a,b)=>a.rc-b.rc);
-      if(!matches.length)continue;
-      // Composition proposée : la plus "juste" acoustiquement PARMI celles qui passent
-      // les contrôles mécaniques (feuillure, poids, résistance, flèche, allège).
-      const evals=matches.map(m=>{
-        const v=verifVitrage(m.composition,+el.largeur||1230,+el.hauteur||1480,sys,el,projet);
-        const al=allegeReq?verifFeuilleteAllege(m.composition).ok:null;
-        const k=[v?v.feuillure_ok:null,v?v.poids_ok:null,v?v.resistance_ok:null,v?v.fleche_verre_ok:null,al].filter(c=>c===false).length;
-        return {m,v,al,k};
-      }).sort((a,b)=>a.k!==b.k?a.k-b.k:a.m.rc-b.m.rc);
-      const best=evals[0].m, vBest=evals[0].v, allege_ok=evals[0].al;
-      const th=verifThermique(sys,el,projet);
-      const uw_ok=String(projet.uw_max==null?"":projet.uw_max).trim()?th.ok:null;
-      const aev=verifAEV(sys,pression,el.type==="facade",projet.aev_min,el);
-      const dta=statutDTA(sys.validite);
-      // Portugal : pas de DTA, critère sans objet (ni conforme ni non vérifiable)
-      const dta_ok=estPortugal(projet)?undefined:dta.statut==="expire"?false:dta.statut==="inconnu"?null:true;
-      const vd=verifDimensions(sys,+el.largeur,+el.hauteur,el);
-      const dim_ok=vd.statut==="hors"?false:vd.statut==="ok"?true:null;
-      const ep_ok=vBest?vBest.feuillure_ok:null;
-      const poids_ok=vBest?vBest.poids_ok:null;
-      const resistance_ok=vBest?vBest.resistance_ok:null;
-      const fleche_verre_ok=vBest?vBest.fleche_verre_ok:null;
-      const ko=[uw_ok,aev.ok,ep_ok,poids_ok,resistance_ok,fleche_verre_ok,dta_ok,dim_ok,allege_ok].filter(c=>c===false).length;
-      solutions.push({sys,best,allMatches:matches,uw_ok,th,aev_ok:aev.ok,aev_note:aev.note,ep_ok,poids_ok,resistance_ok,fleche_verre_ok,dta_ok,dim_ok,dim_statut:vd.statut,allege_ok,ko});
-    }
-    solutions.sort((a,b)=>a.ko!==b.ko?a.ko-b.ko:a.best.rc-b.best.rc);
-    setResults(solutions);setLoading(false);
+    // v2.7.2 : les 80 systèmes de la typologie sont évalués (plus seulement ceux qui ont
+    // un PV acoustique) ; le mode de recherche filtre l'affichage, pas le calcul.
+    const evals=trierEvaluations(systemesTypologie(db,el).map(sys=>evalSysteme(sys,el,projet)));
+    setResults(evals);setConfirme(null);setLoading(false);
   };
 
-  // Injecte le système retenu dans projet.prescriptions[elId]. Une nouvelle retenue
-  // efface les modifications manuelles de ces champs en page Prescription (sinon
-  // elles masqueraient le nouveau choix).
-  const prescPour=(e,sys,best,serie)=>{
+  // Prescription d'un élément à partir d'une solution évaluée (evalSysteme). Une nouvelle
+  // retenue efface les modifications manuelles des champs alimentés par le comparateur.
+  // v2.7.2 : statut du choix, réserves, justificatifs réellement utilisés (PV acoustique,
+  // essais AEV retenus et écartés, ligne thermique), date de calcul et version.
+  const prescPour=(e,sys,cand,statut,serie)=>{
+    const m=cand.m;
     const th=verifThermique(sys,e,projet);
-    const v=controleGeometrie(e).ok?verifVitrage(best.composition,+e.largeur||1230,+e.hauteur||1480,sys,e,projet):null;
+    const v=m.composition&&controleGeometrie(e).ok?verifVitrage(m.composition,+e.largeur||0,+e.hauteur||0,sys,e,projet):null;
     const ve=calcVentElement(e,projet,sys);
+    const aev=cand.crit.aev.aev||verifAEV(sys,diagPressionProjet(projet).pression,e.type==="facade",projet.aev_min,e);
+    const acJust=m.statut==="applicable"&&m.rc!=null;
+    const reserves=Object.keys(cand.crit).filter(k=>cand.crit[k].ok===null||cand.crit[k].ok===false)
+      .map(k=>`${cand.crit[k].ok===false?"Non conforme":cand.crit[k].etat==="a_confirmer"?"À confirmer":"Non vérifiable"} — ${LIB_CRIT[k]} : ${cand.crit[k].note}`);
     return {
       elId:e.id, sysId:sys.id,
       gamme:`${sys.marque} ${sys.nom}`,
-      vitrage:best.composition,
-      rw:`${best.rw} dB`,
-      rwctr:`${best.rc} dB`,
-      rapport:best.test.rapport,
-      correction:best.corr!==0?`${best.corr} dB`:"0 dB",
+      vitrage:m.composition,
+      rw:acJust?`${m.rw} dB`:"",
+      rwctr:acJust?`${m.rc} dB`:"",
+      rapport:acJust?(m.test.rapport||""):"",
+      correction:acJust?(m.corr?`${m.corr} dB`:"0 dB"):"",
+      ...(acJust?{}:{sans_pv:true,acoustique_note:cand.crit.acoustique.note}),
       uw:th.cfg?`${th.cfg.uw} W/m²K ${th.ok===true?"(catalogue, dim. de réf.)":th.ok===false?"(catalogue — dépasse Uw max)":"(indicatif, non vérifié)"}`:"",
-      aev:sys.aev&&sys.aev.length>0?sys.aev.map(a=>`${a.A}/${a.E}/${a.V}`).join(" | "):"",
+      aev:aev.essais&&aev.essais.length?aev.essais.join(" | "):"aucun essai AEV applicable",
+      aev_verdict:aev.note||"",
+      aev_non_retenus:aev.essais_non_retenus||[],
       epaisseur_dtu:ve?`${ve.dtu.eRequired} mm`:"",
       epaisseur_reelle:v?`${v.epaisseur_totale} mm`:"",
       poids_m2:v?`${v.poids_m2} kg/m²`:"",
       poids_vantail:v&&v.poids_vantail!=null?`${v.poids_vantail} kg`:"",
+      statut_choix:statut,
+      reserves,
+      justificatifs:{
+        acoustique:acJust?`PV ${m.test.rapport||"—"} (${m.test.type_chassis||"configuration non indiquée"})`:(cand.crit.acoustique.note||"non justifiée"),
+        aev_retenus:aev.essais||[], aev_non_retenus:aev.essais_non_retenus||[],
+        thermique:th.cfg?`${th.cfg.config} — Uw ${th.cfg.uw}`:"",
+      },
+      date_calcul:new Date().toISOString().slice(0,10), version:"2.7.2",
       ...(serie?{serie_depuis:serie}:{}),
-      // v2.7 : empreinte des données déterminantes au moment du choix (champ facultatif)
-      _empreinte:empreintePrescription(e,projet,sys,{sysId:sys.id,vitrage:best.composition}),
+      _empreinte:empreintePrescription(e,projet,sys,{sysId:sys.id,vitrage:m.composition}),
     };
   };
   const enregistrer=(liste)=>setProjet(p=>{
@@ -3939,19 +4310,20 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
     });
     return {...p,prescriptions:pr,presc_overrides:ov};
   });
-  // Injecte le système retenu dans projet.prescriptions[elId]. Une nouvelle retenue
-  // efface les modifications manuelles de ces champs en page Prescription (sinon
-  // elles masqueraient le nouveau choix).
-  const utiliser=(sys,best)=>enregistrer([prescPour(el,sys,best)]);
-  // Retenue depuis le vérificateur libre : système sans PV acoustique pour cette composition.
-  // L'acoustique reste « non justifiée » (aucune valeur inventée) ; les autres contrôles suivent.
-  const prescPourSansPV=(e,sys,compo)=>({...prescPour(e,sys,{composition:compo,rw:null,rc:null,corr:0,test:{rapport:""}}),rw:"",rwctr:"",rapport:"",correction:"",sans_pv:true});
-  const utiliserSansPV=(sys,compo)=>enregistrer([prescPourSansPV(el,sys,compo)]);
+  const statutDeNiveau=n=>n===1?"validee":n===2?"sous_reserve":"variante_nc";
+  const retenir=(sys,cand)=>{setConfirme(null);enregistrer([prescPour(el,sys,cand,statutDeNiveau(cand.niveau))]);};
+  // Vérificateur libre : composition saisie, évaluée par les mêmes règles (un PV applicable
+  // avec cette composition exacte est reconnu ; sinon acoustique non justifiée).
+  const evalLibre=(sys,compo)=>evalSysteme(sys,el,projet,{compo});
   // Série : mêmes éléments que celui analysé (même type, même système au chiffrage —
-  // ou même type d'ouvrage s'il n'y a pas de chiffrage), pas encore prescrits.
+  // ou même type d'ouvrage s'il n'y a pas de chiffrage), pas encore prescrits. Chaque
+  // élément de la série est réévalué avec le même système et le même vitrage.
   const groupeDe=e=>e.chiffrage&&e.chiffrage.systeme?e.chiffrage.systeme:(e.type==="facade"?"façade":e.soustype||"");
   const serie=el?projet.elements.filter(e=>e.id!==el.id&&e.type===el.type&&groupeDe(e)===groupeDe(el)&&!prescs[e.id]):[];
-  const utiliserSerie=(sys,best)=>enregistrer([prescPour(el,sys,best),...serie.map(e=>prescPour(e,sys,best,el.label))]);
+  const utiliserSerie=(sys,cand)=>enregistrer([prescPour(el,sys,cand,statutDeNiveau(cand.niveau)),...serie.map(e=>{
+    const ev=evalSysteme(sys,e,projet,{compo:cand.m.composition});
+    return prescPour(e,sys,ev.best,"sous_reserve",el.label);
+  })]);
 
   // Résumé des éléments déjà confirmés
   const nbConfirmed=projet.elements.filter(e=>prescs[e.id]).length;
@@ -3969,10 +4341,10 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
 
     {el&&<div style={{...S.card,background:"#f9fafb",marginBottom:14}}>
       <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:12}}>
-        <Stat label="RA,tr requis" value={`≥ ${el.ratr} dB`} hi/><Stat label="Uw max" value={projet.uw_max?`≤ ${projet.uw_max}`:"Non précisé"}/><Stat label="g max" value={projet.g_max?`≤ ${projet.g_max}`:"Non précisé"}/><Stat label="Pression vent" value={pression?`${pression} Pa`:pDiag.statut==="hors_domaine"?"Hors domaine (> 100 m)":"Non vérifiable"}/><Stat label="Épaisseur DTU 39" value={ventEl?`≥ ${ventEl.dtu.eRequired} mm`:"Non calculée"}/>
+        <Stat label="RA,tr requis" value={String(el.ratr==null?"":el.ratr).trim()?`≥ ${el.ratr} dB`:"Non précisé"} hi/><Stat label="Uw max" value={projet.uw_max?`≤ ${projet.uw_max}`:"Non précisé"}/><Stat label="g max" value={projet.g_max?`≤ ${projet.g_max}`:"Non précisé"}/><Stat label="Pression vent" value={pression?`${pression} Pa`:pDiag.statut==="hors_domaine"?"Hors domaine (> 100 m)":"Non vérifiable"}/><Stat label="Épaisseur DTU 39" value={ventEl?`≥ ${ventEl.dtu.eRequired} mm`:"Non calculée"}/>
       </div>
       {prescs[el.id]&&<div style={{marginTop:10,padding:"8px 12px",background:"#d1fae5",borderRadius:8,fontSize:12,color:"#065f46",fontWeight:600}}>
-        ✓ Système retenu : <strong>{prescs[el.id].gamme}</strong> — {prescs[el.id].vitrage} — {prescs[el.id].sans_pv?"acoustique non justifiée (pas de PV)":`RA,tr ${prescs[el.id].rwctr}`}
+        {prescs[el.id].statut_choix==="variante_nc"?"⚠ Variante non conforme retenue":prescs[el.id].statut_choix==="sous_reserve"?"Retenu sous réserve":"✓ Système retenu"} : <strong>{prescs[el.id].gamme}</strong> — {prescs[el.id].vitrage} — {prescs[el.id].sans_pv?"acoustique non justifiée":`RA,tr ${prescs[el.id].rwctr}`}
       </div>}
     </div>}
 
@@ -3988,7 +4360,7 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
       const sysV=db.systemes.find(s=>s.id===vlibre.sysId)||null;
       let res=null;
       if(vlibre.compo.trim()&&geoEl&&geoEl.ok){
-        res=verifVitrage(vlibre.compo.trim(),+el.largeur||1230,+el.hauteur||1480,sysV,el,{...projet,type_verre:vlibre.verre});
+        res=verifVitrage(vlibre.compo.trim(),+el.largeur||0,+el.hauteur||0,sysV,el,{...projet,type_verre:vlibre.verre});
       }
       const sysList=db.systemes.filter(s=>{
         if(el.type==="facade")return s.famille==="Façade";
@@ -4007,24 +4379,39 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
         {res&&<div style={{padding:"12px 14px",background:"#fff",borderRadius:8,border:"1px solid #e5e7eb"}}>
           <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12,marginBottom:8}}>
             <div><div style={{fontSize:10,color:"#6b7280"}}>Épaisseur totale</div><div style={{fontSize:15,fontWeight:700,color:res.feuillure_ok===false?"#991b1b":"#1a1a2e"}}>{res.epaisseur_totale} mm {sysV?(res.feuillure_ok===false?"✗":"✓"):""}</div>{sysV&&<div style={{fontSize:9,color:"#9ca3af"}}>feuillure {libFeuillure(sysV.epaisseur_min,sysV.epaisseur_max)} mm</div>}</div>
-            <div><div style={{fontSize:10,color:"#6b7280"}}>Poids {res.isFacade?"/panneau":res.nb_vantaux===0?"/fixe":"/vantail"}</div><div style={{fontSize:15,fontWeight:700,color:res.poids_ok===false?"#991b1b":"#1a1a2e"}}>{res.poids_vantail} kg {sysV?(res.poids_ok===false?"✗":"✓"):""}</div>{res.poids_max&&<div style={{fontSize:9,color:"#9ca3af"}}>max {res.poids_max} kg</div>}</div>
-            <div><div style={{fontSize:10,color:"#6b7280"}}>Résistance (Art.8)</div><div style={{fontSize:15,fontWeight:700,color:res.resistance_ok===false?"#991b1b":"#059669"}}>{res.eR_reel!=null?"eR "+res.eR_reel+" mm":"—"} {res.resistance_ok===false?"✗":res.resistance_ok?"✓":""}</div>{res.dtu_verre&&<div style={{fontSize:9,color:"#9ca3af"}}>requis ≥ {(res.dtu_verre.e1*res.dtu_verre.c).toFixed(2)} mm</div>}</div>
-            <div><div style={{fontSize:10,color:"#6b7280"}}>Flèche (Art.9)</div><div style={{fontSize:15,fontWeight:700,color:res.fleche_verre_ok===false?"#991b1b":"#059669"}}>{res.eF_reel!=null?"eF "+res.eF_reel+" mm":"—"} {res.fleche_verre_ok===false?"✗":res.fleche_verre_ok?"✓":""}</div>{res.dtu_verre&&<div style={{fontSize:9,color:"#9ca3af"}}>requis ≥ {res.dtu_verre.eF_requis} mm</div>}{res.fleche_obtenue!=null&&<div style={{fontSize:9,color:res.fleche_obtenue>res.dtu_verre.flecheMax?"#991b1b":"#059669",fontWeight:600}}>flèche {res.fleche_obtenue} / {res.dtu_verre.flecheMax} mm {res.fleche_obtenue>res.dtu_verre.flecheMax?"✗":"✓"}</div>}</div>
+            <div><div style={{fontSize:10,color:"#6b7280"}}>Poids du vitrage {res.isFacade?"/panneau":res.nb_vantaux===0?"/fixe":"/vantail"}</div><div style={{fontSize:15,fontWeight:700,color:res.poids_ok===false?"#991b1b":"#1a1a2e"}}>{res.poids_vantail!=null?`${res.poids_vantail} kg`:"—"} {sysV&&res.controle_ferrure!==false?(res.poids_ok===false?"✗":res.poids_ok?"✓":"?"):""}</div>{res.poids_note&&<div style={{fontSize:9,color:"#9ca3af"}}>{res.poids_note}</div>}</div>
+            <div><div style={{fontSize:10,color:"#6b7280"}}>Résistance (Art.8)</div><div style={{fontSize:15,fontWeight:700,color:res.resistance_ok===false?"#991b1b":"#059669"}}>{res.eR_reel!=null?"eR "+res.eR_reel+" mm":"—"} {res.resistance_ok===false?"✗":res.resistance_ok?"✓":""}</div>{res.dtu_verre&&<div style={{fontSize:9,color:"#9ca3af"}}>requis ≥ {res.dtu_verre.eR_requis} mm</div>}</div>
+            <div><div style={{fontSize:10,color:"#6b7280"}}>Flèche (Art.9)</div><div style={{fontSize:15,fontWeight:700,color:res.fleche_verre_ok===false?"#991b1b":"#059669"}}>{res.eF_reel!=null?"eF "+res.eF_reel+" mm":"—"} {res.fleche_verre_ok===false?"✗":res.fleche_verre_ok?"✓":""}</div>{res.dtu_verre&&<div style={{fontSize:9,color:"#9ca3af"}}>requis ≥ {res.dtu_verre.eF_requis} mm</div>}{res.fleche_obtenue!=null&&<div style={{fontSize:9,color:res.fleche_verre_ok===false?"#991b1b":"#059669",fontWeight:600}}>flèche {res.fleche_obtenue} / {res.dtu_verre.flecheMax} mm {res.fleche_verre_ok===false?"✗":"✓"}</div>}</div>
           </div>
           {res.base_label&&<div style={{fontSize:10,color:"#6b7280",marginBottom:2}}>Poids calculé sur : {res.base_label}{res.controle_ferrure===false?" — fixe, pas de limite ferrure":""}</div>}
           {res.base_calcul&&<div style={{fontSize:10,color:"#6b7280",marginBottom:6}}>Résistance / flèche : {res.base_calcul}</div>}
           {(()=>{
             const checks=[res.feuillure_ok,res.poids_ok,res.resistance_ok,res.fleche_verre_ok];
             const anyFail=checks.some(c=>c===false);
-            const allEval=res.dtu_verre&&sysV;
+            // v2.7.2 : « compatible » seulement si tous les contrôles sont justifiés (aucun « ? »)
+            const allEval=res.dtu_verre&&sysV&&checks.every((c,i)=>c===true||(i===1&&res.controle_ferrure===false))&&!res.geometrie_estimee;
             return <div style={{padding:"8px 12px",borderRadius:6,fontWeight:700,fontSize:13,background:anyFail?"#fef2f2":allEval?"#f0fdf4":"#f9fafb",color:anyFail?"#991b1b":allEval?"#065f46":"#6b7280"}}>
-              {!sysV?"⚠ Choisis un système pour vérifier la feuillure et le poids":anyFail?"✗ Cette composition NE convient PAS (voir critères en rouge)":allEval?"✓ Composition compatible (résistance, flèche, poids, feuillure)":pDiag.ok?"Renseigne la pression de vent (étape vent) pour la vérif résistance/flèche":`Pression non vérifiable — ${pDiag.message} : résistance / flèche non vérifiées`}
+              {!sysV?"⚠ Choisis un système pour vérifier la feuillure et le poids":anyFail?"✗ Cette composition NE convient PAS (voir critères en rouge)":allEval?"✓ Composition compatible (résistance, flèche, poids, feuillure)":!pDiag.ok?`Pression non vérifiable — ${pDiag.message} : résistance / flèche non vérifiées`:res.geometrie_estimee?"? Géométrie estimée : résultat à confirmer":"? Contrôles incomplets : voir les critères marqués « ? » (poids du vantail complet, feuillure, dimensions)"}
             </div>;
           })()}
-          {sysV&&vlibre.compo.trim()&&<div style={{marginTop:10,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-            <button onClick={()=>utiliserSansPV(sysV,vlibre.compo.trim())} style={S.btnSecondary}>✓ Retenir {sysV.marque} {sysV.nom} avec ce vitrage</button>
-            <span style={{fontSize:11,color:"#92400e"}}>Acoustique <strong>non justifiée</strong> (pas de PV avec cette composition). La prescription reprend le type de verre du projet{vlibre.verre!==(projet.type_verre||"recuit")?" — différent de celui choisi ici":""}.</span>
-          </div>}
+          {sysV&&vlibre.compo.trim()&&(()=>{
+            const ev=evalLibre(sysV,vlibre.compo.trim()), c=ev.best, niv=c.niveau, cle=`libre|${sysV.id}|${vlibre.compo.trim()}`;
+            const ko=Object.keys(c.crit).filter(k=>c.crit[k].ok===false);
+            return <div style={{marginTop:10}}>
+              <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+                <button onClick={()=>niv>=3?setConfirme(cle):retenir(sysV,c)} style={{...S.btnSecondary,borderColor:niv>=3?"#b42318":undefined,color:niv>=3?"#b42318":undefined}}>{niv===1?"✓ Valider":niv===2?"Retenir sous réserve":"Enregistrer comme variante non conforme"} : {sysV.marque} {sysV.nom} avec ce vitrage</button>
+                <span style={{fontSize:11,color:"#92400e"}}>Niveau {niv} — {LIB_NIVEAU[niv]} · {c.crit.acoustique.ok===true?`acoustique justifiée (${c.crit.acoustique.note})`:<>acoustique <strong>{c.crit.acoustique.ok===false?"non conforme":"non justifiée"}</strong></>}. La prescription reprend le type de verre du projet{vlibre.verre!==(projet.type_verre||"recuit")?" — différent de celui choisi ici":""}.</span>
+              </div>
+              {confirme===cle&&<div role="alertdialog" style={{marginTop:8,padding:"10px 12px",borderRadius:8,background:"#fef2f2",border:"1px solid #fecaca"}}>
+                <div style={{fontSize:13,fontWeight:700,color:"#991b1b",marginBottom:6}}>Retenir une solution non conforme ?</div>
+                {ko.map(k=><div key={k} style={{fontSize:12,color:"#991b1b"}}>✗ {LIB_CRIT[k]} : {c.crit[k].note}</div>)}
+                <div style={{display:"flex",gap:8,marginTop:8}}>
+                  <button onClick={()=>retenir(sysV,c)} style={{...S.btnPrimary,background:"#b42318"}}>Confirmer : enregistrer comme variante non conforme</button>
+                  <button onClick={()=>setConfirme(null)} style={S.btnSecondary}>Annuler</button>
+                </div>
+              </div>}
+            </div>;
+          })()}
         </div>}
         {vlibre.compo.trim()&&geoEl&&!geoEl.ok&&<BandeauGeometrie geo={geoEl}/>}
         {vlibre.compo.trim()&&!res&&geoEl&&geoEl.ok&&<div style={{fontSize:12,color:"#991b1b"}}>Composition non reconnue — format attendu verre/lame/verre, ex. 44.2 · 6/16/44.2s · 10/12/44.2 Ac · 1010.4/16/8</div>}
@@ -4037,175 +4424,105 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
     </div>}
     {results&&geoEl&&geoEl.ok&&<div style={{marginTop:20}}>
       <BandeauPression diag={pDiag} style={{marginBottom:10}}/>
-      <div style={{fontSize:13,color:"#6b7280",marginBottom:14}}><strong>{results.length}</strong> système{results.length>1?"s":""} conforme{results.length>1?"s":""} acoustiquement — triés par conformité globale</div>
-      {(()=>{const estRet=sy=>{const pr=prescs[el.id];return pr&&(pr.sysId?pr.sysId===sy.id:pr.gamme===`${sy.marque} ${sy.nom}`)?1:0;};return results.slice().sort((a,b)=>estRet(b.sys)-estRet(a.sys));})().map(({sys,best:bestAlgo,allMatches,uw_ok,th,aev_ok,aev_note,dta_ok,dim_ok,dim_statut,allege_ok,ko},i)=>{
-        const allOk=ko===0&&pDiag.ok;const bc=allOk?"#6ee7b7":ko>=2?"#fca5a5":"#fde68a";const bg=allOk?"#f0fdf4":ko>=2?"#fff1f2":"#fffbeb";
-        const pr=prescs[el.id];
-        const isRetenu=!!pr&&(pr.sysId?pr.sysId===sys.id:pr.gamme===`${sys.marque} ${sys.nom}`);
-        // Si ce système est retenu, on affiche la composition RÉELLEMENT choisie par
-        // l'utilisateur (qui peut être une "autre composition compatible"), pas celle
-        // proposée par défaut par l'algorithme — sinon la sélection ne se reflète jamais.
-        const best=isRetenu?(allMatches.find(m=>m.composition===pr.vitrage)||bestAlgo):bestAlgo;
-        const vCard=verifVitrage(best.composition,+el.largeur||1230,+el.hauteur||1480,sys,el,projet);
-        return <div key={sys.id} style={{...S.card,border:isRetenu?"2px solid #059669":(`1.5px solid ${bc}`),background:isRetenu?"#f0fdf4":bg,marginBottom:10}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10,flexWrap:"wrap",gap:8}}>
-            <div style={{display:"flex",alignItems:"center",gap:10}}>
-              <span style={{width:26,height:26,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,background:isRetenu?"#059669":allOk?"#d1fae5":ko>=2?"#fee2e2":"#fef3c7",color:isRetenu?"#fff":undefined}}>{isRetenu?"★":allOk?"✓":ko>=2?"✗":"⚠"}</span>
-              <div><div style={{fontWeight:800,fontSize:15,color:"#1a1a2e"}}>{sys.marque} {sys.nom}</div><div style={{fontSize:12,color:"#6b7280"}}>{sys.famille} · DTA: {sys.dta||"—"} · Feuillure : {libFeuillure(sys.epaisseur_min,sys.epaisseur_max)} mm</div>
-              {estPortugal(projet)?<div style={{display:"inline-block",marginTop:4,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:"#475467",background:"#f2f4f7",border:"1px solid #47546733"}}>🇵🇹 Marquage CE — DTA non requis au Portugal</div>:(()=>{const st=statutDTA(sys.validite);return <div style={{display:"inline-block",marginTop:4,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:st.couleur,background:st.bg,border:`1px solid ${st.couleur}33`}}>{st.statut==="expire"?"⛔ ":st.statut==="bientot"?"⚠ ":st.statut==="inconnu"?"? ":"✓ "}{st.texte}</div>;})()}
-              {sys.essais_ce_seuls&&!estPortugal(projet)&&<div style={{display:"inline-block",marginTop:4,marginLeft:6,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:"#9a3412",background:"#fff7ed",border:"1px solid #9a341233"}}>🇫🇷 Sans DTA France — essais CE uniquement, à valider pour un chantier en France</div>}
-              {(()=>{const vd=verifDimensions(sys,+el.largeur,+el.hauteur,el);if(vd.statut==="aucune")return null;return <div style={{display:"inline-block",marginTop:4,marginLeft:6,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:vd.couleur,background:vd.bg,border:`1px solid ${vd.couleur}33`}}>{vd.statut==="hors"?"📐 ⚠ ":vd.statut==="non_verifiable"?"📐 ? ":"📐 ✓ "}{vd.texte}</div>;})()}</div>
-            </div>
-            <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-              <div style={{textAlign:"right"}}><div style={{fontFamily:"monospace",fontWeight:700,fontSize:13,color:"#374151"}}>{best.composition}</div><div style={{fontSize:12,color:"#059669"}}>RA,tr {best.rc} dB{best.corr!==0?` (corrigé ${best.corr} dB)`:""}</div><div style={{fontSize:11,color:"#6b7280"}}>Rapport {best.test.rapport}</div></div>
-              <button onClick={()=>utiliser(sys,best,allMatches)} style={{padding:"8px 14px",borderRadius:8,fontSize:13,fontWeight:700,cursor:"pointer",border:"none",background:isRetenu?"#059669":"#1a1a2e",color:"#fff",whiteSpace:"nowrap"}}>
-                {isRetenu?"★ Retenu":"✓ Retenir ce système"}
-              </button>
-              {serie.length>0&&<button onClick={()=>utiliserSerie(sys,best)} title={"Éléments concernés : "+serie.map(e=>e.label).join(", ")} style={{padding:"8px 12px",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer",border:"1.5px solid #1a1a2e",background:"#fff",color:"#1a1a2e",whiteSpace:"nowrap"}}>
-                ⧉ + {serie.length} autre{serie.length>1?"s":""} {groupeDe(el)}
-              </button>}
-            </div>
-          </div>
-          {/* v2.7 : lecture rapide — un état par critère (démontré / non conforme / sans preuve) */}
-          {(()=>{
-            const crit=[["Acoustique",true],["Thermique Uw",uw_ok],[el.type==="facade"?"Vent (essai façade)":"Vent (classe V)",aev_ok],["Feuillure",vCard?vCard.feuillure_ok:null],["Poids",vCard?vCard.poids_ok:null],["Résistance DTU 39",vCard?vCard.resistance_ok:null],["Flèche DTU 39",vCard?vCard.fleche_verre_ok:null],["Domaine d'emploi",dim_ok],...(estPortugal(projet)?[]:[["DTA",dta_ok]])];
-            if(allege_ok!=null)crit.push(["Allège",allege_ok]);
-            const nKo=crit.filter(c=>c[1]===false).length, nNv=crit.filter(c=>c[1]==null).length;
-            const ko=[];
-            if(uw_ok===false&&th)ko.push(`Thermique : ${th.court||th.note}`);
-            if(aev_ok===false)ko.push(`Vent / AEV : ${aev_note}`);
-            if(dim_ok===false)ko.push(`Domaine d'emploi : ${verifDimensions(sys,+el.largeur,+el.hauteur,el).texte}`);
-            if(dta_ok===false)ko.push(`DTA : ${statutDTA(sys.validite).texte}`);
-            return <div style={{marginBottom:8}}>
-              <div style={{display:"flex",flexWrap:"wrap",gap:6,alignItems:"center"}}>
-                {crit.map(([l,v])=><Etat key={l} etat={etatDe(v)}>{l}</Etat>)}
-              </div>
-              <div style={{fontSize:11.5,marginTop:6,color:nKo?"#b42318":nNv?"#475467":"#067647",fontWeight:600}}>{nKo?`${nKo} critère${nKo>1?"s":""} non conforme${nKo>1?"s":""}`:""}{nKo&&nNv?" · ":""}{nNv?`${nNv} critère${nNv>1?"s":""} sans preuve (non vérifiable)`:""}{!nKo&&!nNv?"Conformité démontrée sur tous les critères évalués":""}</div>
-              {ko.map((t,k)=><div key={k} style={{fontSize:11.5,color:"#b42318",marginTop:3}}>✗ {t}</div>)}
-            </div>;
-          })()}
-          <details>
-          <summary style={{fontSize:12,fontWeight:600,color:"#1f5fbf",padding:"4px 0"}}>▸ Détail des contrôles et justificatifs (notes AEV, domaine, thermique, DTA)</summary>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:8,columnGap:16}}>
-            <CheckRow label="Acoustique RA,tr" ok={true} note={`${best.rc} dB ≥ ${el.ratr} dB`}/>
-            <CheckRow label="Thermique Uw" ok={uw_ok} note={!String(projet.uw_max==null?"":projet.uw_max).trim()?"Uw max non précisé":th?th.court:"Données manquantes"}/>
-            <CheckRow label={el.type==="facade"?"Vent — essai façade":"Vent — classe V"} ok={aev_ok} note={aev_note}/>
-            <CheckRow label="Épaisseur feuillure" ok={vCard?vCard.feuillure_ok:null} note={vCard?`${vCard.epaisseur_totale} mm (${libFeuillure(sys.epaisseur_min,sys.epaisseur_max)})`:"Non vérifiable"}/>
-            <CheckRow label="Validité DTA" ok={dta_ok} note={dta_ok===null?"Non renseignée":dta_ok?"Valide":"Expiré"}/>
-            <CheckRow label="Domaine d'emploi" ok={dim_ok} note={dim_ok===null?(dim_statut==="non_verifiable"?"Non vérifiable":"Non vérifié"):dim_ok?"Dans le domaine":"Hors domaine"}/>
-          </div>
-          {th&&th.note&&String(projet.uw_max==null?"":projet.uw_max).trim()&&<div style={{fontSize:10,color:"#9ca3af",marginTop:4}}>Thermique — {th.ok===true?"valeur catalogue (non calculée pour l'élément)":th.ok===false?"non conforme":"non vérifiable, indicatif"} : {th.note}</div>}
-          <BlocPerfAnnoncees sys={sys} compact/>
-          </details>
-          {/* Vérification physique : poids vantail + épaisseur réelle vs feuillure */}
-          {(()=>{
-            const v=verifVitrage(best.composition,+el.largeur||1230,+el.hauteur||1480,sys,el,projet);
-            if(!v)return <div style={{marginTop:8,padding:"8px 12px",background:"#fff7ed",borderRadius:8,border:"1px solid #fed7aa",fontSize:12,color:"#9a3412",fontWeight:600}}>⚠ Composition « {best.composition} » non analysable automatiquement — poids, feuillure, résistance et flèche NON vérifiés.</div>;
-            return <div style={{marginTop:8,padding:"8px 12px",background:"#f9fafb",borderRadius:8,border:"1px solid #e5e7eb"}}>
-              <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,alignItems:"center"}}>
-                <div>
-                  <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>ÉPAISSEUR RÉELLE</div>
-                  <div style={{fontSize:13,fontWeight:700,color:v.feuillure_ok===false?"#991b1b":"#1a1a2e"}}>{v.epaisseur_totale} mm {v.feuillure_ok===false?"✗":v.feuillure_ok?"✓":""}</div>
-                  <div style={{fontSize:10,color:"#9ca3af"}}>{v.type} · feuillure {libFeuillure(v.feuillure_min,v.feuillure_max)} mm</div>
-                </div>
-                <div>
-                  <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>POIDS VITRAGE</div>
-                  <div style={{fontSize:13,fontWeight:700,color:"#1a1a2e"}}>{v.poids_m2} kg/m²</div>
-                  <div style={{fontSize:10,color:"#9ca3af"}}>{v.nb_verres} verre{v.nb_verres>1?"s":""}{v.lames_air.length?" · lame "+v.lames_air.join("+")+"mm":""}</div>
-                </div>
-                <div>
-                  <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>{v.isFacade?"POIDS / PANNEAU":(v.nb_vantaux===0?"POIDS / FIXE":"POIDS VANTAIL")} ({v.surface} m²)</div>
-                  <div style={{fontSize:13,fontWeight:700,color:v.poids_ok===false?"#991b1b":v.poids_ok?"#059669":"#1a1a2e"}}>{v.poids_vantail} kg {v.poids_ok===false?"✗":v.poids_ok?"✓":""}</div>
-                  <div style={{fontSize:10,color:"#9ca3af"}}>{v.base_label} · {v.controle_ferrure===false?"fixe : pas de limite ferrure":`max ${v.isFacade?"appui":"ferrure"} : ${v.poids_max?v.poids_max+" kg":"non renseigné"}`}</div>
-                </div>
-                <div>
-                  {v.poids_ok===false&&<div style={{fontSize:11,color:"#991b1b",fontWeight:600,lineHeight:1.4}}>⚠ {v.isFacade?"Panneau trop lourd pour l'appui vitrage":"Vantail trop lourd pour la quincaillerie"}</div>}
-                  {v.feuillure_ok===false&&<div style={{fontSize:11,color:"#991b1b",fontWeight:600,lineHeight:1.4}}>⚠ Épaisseur incompatible feuillure</div>}
-                  {v.resistance_ok===false&&<div style={{fontSize:11,color:"#991b1b",fontWeight:600,lineHeight:1.4}}>⚠ Résistance au vent insuffisante (Art.8)</div>}
-                  {v.fleche_verre_ok===false&&<div style={{fontSize:11,color:"#991b1b",fontWeight:600,lineHeight:1.4}}>⚠ Flèche du vitrage excessive (Art.9)</div>}
-                  {v.poids_ok!==false&&v.feuillure_ok!==false&&(v.resistance_ok==null||v.fleche_verre_ok==null)&&<div style={{fontSize:11,color:"#6b7280",fontWeight:600,lineHeight:1.4}}>? Résistance / flèche non vérifiées{pDiag.ok?"":` — ${pDiag.court}`}</div>}
-                  {v.poids_ok!==false&&v.feuillure_ok!==false&&v.resistance_ok!=null&&v.fleche_verre_ok!=null&&v.resistance_ok!==false&&v.fleche_verre_ok!==false&&<div style={{fontSize:11,color:"#059669",fontWeight:600,lineHeight:1.4}}>✓ Faisabilité mécanique OK</div>}
-                </div>
-              </div>
-              {/* Résistance & flèche du vitrage — NF DTU 39 P4 Art.8-9 */}
-              {v.dtu_verre&&<div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #e5e7eb",display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:10}}>
-                <div>
-                  <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>RÉSISTANCE AU VENT (Art.8)</div>
-                  <div style={{fontSize:13,fontWeight:700,color:v.resistance_ok===false?"#991b1b":"#059669"}}>eR = {v.eR_reel} mm {v.resistance_ok===false?"✗":"✓"}</div>
-                  <div style={{fontSize:10,color:"#9ca3af"}}>requis ≥ {(v.dtu_verre.e1*v.dtu_verre.c).toFixed(2)} mm (e1×c)</div>
-                </div>
-                <div>
-                  <div style={{fontSize:10,color:"#6b7280",marginBottom:1}}>FLÈCHE DU VITRAGE (Art.9)</div>
-                  <div style={{fontSize:13,fontWeight:700,color:v.fleche_verre_ok===false?"#991b1b":"#059669"}}>eF = {v.eF_reel} mm {v.fleche_verre_ok===false?"✗":"✓"}</div>
-                  <div style={{fontSize:10,color:"#9ca3af"}}>requis ≥ {v.dtu_verre.eF_requis} mm (déformation ≤ {v.dtu_verre.flecheMax}mm)</div>
-                  {v.fleche_obtenue!=null&&<div style={{fontSize:10,color:v.fleche_obtenue>v.dtu_verre.flecheMax?"#991b1b":"#059669",fontWeight:600,marginTop:2}}>↳ flèche obtenue : {v.fleche_obtenue} mm / {v.dtu_verre.flecheMax} mm {v.fleche_obtenue>v.dtu_verre.flecheMax?"✗":"✓"}</div>}
-                </div>
-              </div>}
-              {v.base_calcul&&<div style={{fontSize:10,color:"#6b7280",marginTop:6}}>Résistance / flèche calculées sur : {v.base_calcul}</div>}
-              {/* Détail partie par partie — châssis/façade composé */}
-              {v.detail_panneaux&&v.detail_panneaux.length>1&&<div style={{marginTop:8,padding:"8px 12px",background:"#faf5ff",borderRadius:8,border:"1px solid #e9d5ff"}}>
-                <div style={{fontSize:11,fontWeight:700,color:"#6b21a8",marginBottom:6}}>📋 Détail par partie ({v.detail_panneaux.length} types de panneaux)</div>
-                <div style={{overflowX:"auto"}}>
-                  <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
-                    <thead><tr style={{color:"#6b7280",textAlign:"left"}}>
-                      <th style={{padding:"3px 6px"}}>Partie</th><th style={{padding:"3px 6px"}}>Dim.</th><th style={{padding:"3px 6px"}}>Qté</th>
-                      <th style={{padding:"3px 6px"}}>Requis</th><th style={{padding:"3px 6px"}}>eR={v.eR_reel}</th>
-                      <th style={{padding:"3px 6px"}}>Flèche</th><th style={{padding:"3px 6px"}}>/adm.</th>
-                    </tr></thead>
-                    <tbody>
-                      {v.detail_panneaux.map((d,di)=>(
-                        <tr key={di} style={{borderTop:"1px solid #f3e8ff"}}>
-                          <td style={{padding:"3px 6px"}}>{d.type==="ouvrant"?"🔓 ouvrant":d.type==="porte"?"🚪 porte":"▢ fixe"}{d.label?` ${d.label}`:""}</td>
-                          <td style={{padding:"3px 6px",fontFamily:"monospace"}}>{d.largeur}×{d.hauteur}</td>
-                          <td style={{padding:"3px 6px"}}>{d.qte}</td>
-                          <td style={{padding:"3px 6px"}}>≥{d.requis} mm</td>
-                          <td style={{padding:"3px 6px",fontWeight:700,color:d.res_ok?"#059669":"#991b1b"}}>{d.res_ok?"✓":"✗"}</td>
-                          <td style={{padding:"3px 6px"}}>{d.fleche_obtenue!=null?d.fleche_obtenue+" mm":"—"}</td>
-                          <td style={{padding:"3px 6px",fontWeight:700,color:d.fleche_ok===false?"#991b1b":d.fleche_ok?"#059669":"#9ca3af"}}>{d.fleche_ok===false?"✗":d.fleche_ok?"✓":"—"}/{d.fleche_max}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div style={{fontSize:10,color:"#9ca3af",marginTop:4}}>Le verdict global n'est ✓ que si TOUTES les parties sont conformes. eR / eF sont des propriétés du vitrage ; seuls le « requis » et la flèche changent selon la taille de chaque partie.</div>
-              </div>}
-              {/* Suggestions de découpage si vantail trop lourd */}
-              {v.poids_decoupage&&v.poids_decoupage.length>0&&<div style={{marginTop:8,padding:"8px 12px",background:"#eff6ff",borderRadius:8,border:"1px solid #bfdbfe"}}>
-                <div style={{fontSize:11,fontWeight:700,color:"#1e40af",marginBottom:6}}>💡 Solutions de découpage pour passer sous {v.poids_max} kg/vantail :</div>
-                <div style={{display:"flex",flexDirection:"column",gap:4}}>
-                  {v.poids_decoupage.map((opt,oi)=>(
-                    <div key={oi} style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:"#1e3a8a"}}>
-                      <span style={{background:"#dbeafe",borderRadius:6,padding:"2px 8px",fontWeight:600,fontSize:11}}>{opt.poids} kg/vtl ✓</span>
-                      <strong>{opt.label}</strong>
-                      <span style={{color:"#6b7280",fontSize:11}}>— {opt.detail}</span>
-                    </div>
-                  ))}
-                </div>
-                <div style={{fontSize:10,color:"#6b7280",marginTop:6}}>Renseigne le nombre de vantaux (ou une largeur de fixe) dans la composition du châssis en étape 1 pour valider automatiquement.</div>
-              </div>}
-            </div>;
-          })()}
-          {/* Sécurité allège — feuilleté obligatoire si vitrage fait garde-corps */}
-          {(()=>{
-            const va=verifAllege(el);
-            if(!va.protection_requise||el.allege_opaque)return null;
-            const fa=verifFeuilleteAllege(best.composition);
-            const okc=fa.ok===true;
-            return <div style={{marginTop:8,padding:"7px 12px",borderRadius:8,background:okc?"#f0fdf4":"#fef2f2",border:`1px solid ${okc?"#bbf7d0":"#fecaca"}`,fontSize:12,color:okc?"#065f46":"#991b1b",fontWeight:600}}>
-              {okc?`✓ Sécurité allège — ${best.composition} : ${fa.texte} (classe 1B1 EN 12600, NF DTU 39 P5)`:`⚠ Sécurité allège — ${best.composition} : ${fa.texte} (vitrage faisant garde-corps, NF DTU 39 P5 / EN 12600 classe 1B1)`}
-              <div style={{fontSize:10,fontWeight:400,color:"#6b7280",marginTop:2}}>Composition lue de l'extérieur vers l'intérieur.</div>
-            </div>;
-          })()}
-          {/* Autres compositions compatibles */}
-          {allMatches.length>1&&<div style={{marginTop:8}}>
-            <div style={{fontSize:11,color:"#6b7280",marginBottom:4}}>Autres compositions compatibles :</div>
-            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-              {allMatches.filter(m=>m.composition!==best.composition).map((m,mi)=><button key={mi} onClick={()=>utiliser(sys,m,allMatches)} style={{padding:"3px 10px",borderRadius:6,fontSize:11,fontWeight:600,cursor:"pointer",border:"1px solid #d1d5db",background:"#fff",color:"#374151",fontFamily:"monospace"}}>{m.composition} — {m.rc} dB</button>)}
-            </div>
-          </div>}
-          {best.corr!==0&&<div style={{marginTop:8,padding:"6px 10px",background:"#fef3c7",borderRadius:6,fontSize:12,color:"#92400e"}}>⚠ Correction dimensionnelle {best.corr} dB (surface projet &gt; surface essai)</div>}
+      {(()=>{
+        const nbMode=k=>results.filter(r=>r.niveau<=MODES_RECHERCHE[k].max).length;
+        return <div className="no-print" style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",marginBottom:12}}>
+          <span style={{fontSize:12,fontWeight:700,color:"#475467"}}>Mode de recherche :</span>
+          {Object.entries(MODES_RECHERCHE).map(([k,mo])=><button key={k} onClick={()=>setMode(k)} title={mo.aide}
+            style={{padding:"6px 12px",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer",border:mode===k?"2px solid #1a1a2e":"1px solid #d0d5dd",background:mode===k?"#1a1a2e":"#fff",color:mode===k?"#fff":"#344054"}}>
+            {mo.lib} ({nbMode(k)})</button>)}
         </div>;
-      })}
+      })()}
+      <div style={{fontSize:12.5,color:"#475467",marginBottom:12}}>{MODES_RECHERCHE[mode]?MODES_RECHERCHE[mode].aide:""}. Classement : niveau de justification, puis nombre de non-conformités, puis nombre de critères non vérifiables, puis marge acoustique — sans score global. <strong>{results.length}</strong> systèmes de la typologie évalués.</div>
+      {(()=>{
+        const max=(MODES_RECHERCHE[mode]||MODES_RECHERCHE.technique).max;
+        const pr=prescs[el.id];
+        const estRet=sy=>pr&&(pr.sysId?pr.sysId===sy.id:pr.gamme===`${sy.marque} ${sy.nom}`)?1:0;
+        const liste=results.filter(r=>r.niveau<=max||estRet(r.sys)).sort((a,b)=>estRet(b.sys)-estRet(a.sys));
+        if(!liste.length)return <div style={{...S.card,background:"#fffaeb",border:"1px solid #fedf89",color:"#93370d",fontSize:13}}>Aucun système dans ce mode. {mode==="strict"?"Aucune solution n'est entièrement justifiée : passe en « Recherche technique » pour voir les solutions sans incompatibilité dont des justificatifs manquent.":"Passe en « Recherche libre » pour voir tous les systèmes de la typologie."}</div>;
+        return liste.map(r=>{
+          const {sys}=r;
+          const isRetenu=!!estRet(sys);
+          const cand=isRetenu?(r.candidats.find(c=>c.m.composition===pr.vitrage)||r.best):r.best;
+          const m=cand.m, crit=cand.crit, n=cand.n, niv=cand.niveau;
+          const col={1:["#6ee7b7","#f0fdf4","✓"],2:["#fde68a","#fffbeb","?"],3:["#fdba74","#fff7ed","⚠"],4:["#fca5a5","#fff1f2","✗"]}[niv];
+          const cle=`${sys.id}|${m.composition}`;
+          const libBouton=niv===1?"✓ Valider cette solution":niv===2?"Retenir sous réserve":"Enregistrer comme variante non conforme";
+          const ko=Object.keys(crit).filter(k=>crit[k].ok===false), nv=Object.keys(crit).filter(k=>crit[k].ok===null);
+          const v=cand.v;
+          return <div key={sys.id} style={{...S.card,border:isRetenu?"2px solid #059669":`1.5px solid ${col[0]}`,background:isRetenu?"#f0fdf4":col[1],marginBottom:10}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10,flexWrap:"wrap",gap:8}}>
+              <div style={{display:"flex",alignItems:"center",gap:10}}>
+                <span style={{width:26,height:26,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,background:isRetenu?"#059669":col[0],color:isRetenu?"#fff":undefined}}>{isRetenu?"★":col[2]}</span>
+                <div><div style={{fontWeight:800,fontSize:15,color:"#1a1a2e"}}>{sys.marque} {sys.nom}</div>
+                  <div style={{fontSize:12,color:"#6b7280"}}>{sys.famille} · DTA: {sys.dta||"—"} · Feuillure : {libFeuillure(sys.epaisseur_min,sys.epaisseur_max)} mm</div>
+                  <div style={{display:"inline-block",marginTop:4,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:"#344054",background:"#fff",border:`1px solid ${col[0]}`}}>Niveau {niv} — {LIB_NIVEAU[niv]}</div>
+                  {estPortugal(projet)?<div style={{display:"inline-block",marginTop:4,marginLeft:6,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:"#475467",background:"#f2f4f7",border:"1px solid #47546733"}}>🇵🇹 Marquage CE — DTA non requis au Portugal</div>:(()=>{const st=statutDTA(sys.validite);return <div style={{display:"inline-block",marginTop:4,marginLeft:6,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:st.couleur,background:st.bg,border:`1px solid ${st.couleur}33`}}>{st.statut==="expire"?"⛔ ":st.statut==="bientot"?"⚠ ":st.statut==="inconnu"?"? ":"✓ "}{st.texte}</div>;})()}
+                  {sys.essais_ce_seuls&&!estPortugal(projet)&&<div style={{display:"inline-block",marginTop:4,marginLeft:6,padding:"2px 8px",borderRadius:5,fontSize:11,fontWeight:700,color:"#9a3412",background:"#fff7ed",border:"1px solid #9a341233"}}>🇫🇷 Sans DTA France — essais CE uniquement, à valider pour un chantier en France</div>}
+                </div>
+              </div>
+              <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                <div style={{textAlign:"right"}}>
+                  <div style={{fontFamily:"monospace",fontWeight:700,fontSize:13,color:"#374151"}}>{m.composition||"— aucune composition —"}</div>
+                  {m.statut==="applicable"&&m.rc!=null?<div style={{fontSize:12,color:crit.acoustique.ok===false?"#b42318":"#059669"}}>RA,tr {m.rc} dB{m.corr?` (corrigé ${m.corr} dB)`:""}</div>
+                    :<div style={{fontSize:12,color:"#92400e",fontWeight:700}}>Acoustique non justifiée{m.statut==="indicatif"?` (indicatif ${m.rwctr_indicatif} dB)`:""}</div>}
+                  {m.test&&<div style={{fontSize:11,color:"#6b7280"}}>{m.statut==="applicable"?"PV":"PV non applicable"} {m.test.rapport}</div>}
+                </div>
+                {m.composition?<button onClick={()=>niv>=3&&!isRetenu?setConfirme(cle):retenir(sys,cand)} style={{padding:"8px 14px",borderRadius:8,fontSize:13,fontWeight:700,cursor:"pointer",border:"none",background:isRetenu?"#059669":niv>=3?"#b42318":niv===2?"#b54708":"#1a1a2e",color:"#fff",whiteSpace:"nowrap"}}>
+                  {isRetenu?"★ Retenu":libBouton}</button>
+                  :<span style={{fontSize:11,color:"#92400e",maxWidth:220}}>Pas de composition à retenir : utiliser le vérificateur libre ci-dessus</span>}
+                {m.composition&&niv<=2&&serie.length>0&&<button onClick={()=>utiliserSerie(sys,cand)} title={"Éléments concernés : "+serie.map(e=>e.label).join(", ")} style={{padding:"8px 12px",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer",border:"1.5px solid #1a1a2e",background:"#fff",color:"#1a1a2e",whiteSpace:"nowrap"}}>
+                  ⧉ + {serie.length} autre{serie.length>1?"s":""} {groupeDe(el)}</button>}
+              </div>
+            </div>
+            {confirme===cle&&<div role="alertdialog" style={{marginBottom:10,padding:"10px 12px",borderRadius:8,background:"#fef2f2",border:"1px solid #fecaca"}}>
+              <div style={{fontSize:13,fontWeight:700,color:"#991b1b",marginBottom:6}}>Retenir une solution non conforme ?</div>
+              {ko.map(k=><div key={k} style={{fontSize:12,color:"#991b1b"}}>✗ {LIB_CRIT[k]} : {crit[k].note}</div>)}
+              <div style={{fontSize:12,color:"#475467",marginTop:6}}>Elle sera enregistrée comme <strong>variante non conforme</strong> et le restera dans la prescription et le PDF.</div>
+              <div style={{display:"flex",gap:8,marginTop:8}}>
+                <button onClick={()=>retenir(sys,cand)} style={{...S.btnPrimary,background:"#b42318"}}>Confirmer : enregistrer comme variante non conforme</button>
+                <button onClick={()=>setConfirme(null)} style={S.btnSecondary}>Annuler</button>
+              </div>
+            </div>}
+            <div style={{display:"flex",flexWrap:"wrap",gap:6,alignItems:"center"}}>
+              {Object.keys(crit).map(k=><Etat key={k} etat={crit[k].etat||etatCrit(crit[k].ok)} titre={crit[k].note}>{LIB_CRIT[k]}</Etat>)}
+            </div>
+            <div style={{fontSize:11.5,marginTop:6,color:n.nonConformes?"#b42318":n.nonVerifiables?"#475467":"#067647",fontWeight:600}}>
+              {n.conformes} conforme{n.conformes>1?"s":""} · {n.nonConformes} non conforme{n.nonConformes>1?"s":""} · {n.nonVerifiables} non vérifiable{n.nonVerifiables>1?"s":""} · {n.sansObjet} sans objet
+            </div>
+            {ko.map(k=><div key={k} style={{fontSize:11.5,color:"#b42318",marginTop:3}}>✗ {LIB_CRIT[k]} : {crit[k].note}</div>)}
+            {nv.map(k=><div key={k} style={{fontSize:11.5,color:crit[k].etat==="a_confirmer"?"#b54708":"#475467",marginTop:3}}>{crit[k].etat==="a_confirmer"?"⚠":"?"} {LIB_CRIT[k]} : {crit[k].note}</div>)}
+            <details style={{marginTop:6}}>
+              <summary style={{fontSize:12,fontWeight:600,color:"#1f5fbf",padding:"4px 0"}}>▸ Justificatifs et détail des contrôles</summary>
+              <div style={{fontSize:11.5,color:"#344054",lineHeight:1.6}}>
+                {Object.keys(crit).filter(k=>crit[k].ok===true||crit[k].ok===undefined).map(k=><div key={k}>{crit[k].ok===true?"✓":"—"} {LIB_CRIT[k]} : {crit[k].note}</div>)}
+                <div style={{marginTop:6}}><strong>PV acoustiques applicables :</strong> {r.pvApplicables.length?r.pvApplicables.join(" ; "):"aucun"}</div>
+                {r.pvNonApplicables.length>0&&<div><strong>PV non applicables :</strong> {r.pvNonApplicables.join(" ; ")}</div>}
+                <div><strong>Essais AEV retenus :</strong> {r.aev.essais&&r.aev.essais.length?r.aev.essais.join(" ; "):"aucun"}</div>
+                {r.aev.essais_non_retenus&&r.aev.essais_non_retenus.length>0&&<div><strong>Essais AEV non applicables :</strong> {r.aev.essais_non_retenus.join(" ; ")}</div>}
+              </div>
+              <BlocPerfAnnoncees sys={sys} compact/>
+            </details>
+            {v&&<DetailVitrage v={v} pDiag={pDiag}/>}
+            {r.candidats.length>1&&<div style={{marginTop:8}}>
+              <div style={{fontSize:11,color:"#6b7280",marginBottom:4}}>Autres compositions évaluées :</div>
+              <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                {r.candidats.filter(c=>c.m.composition&&c.m.composition!==m.composition).map((c,ci)=><button key={ci} title={`Niveau ${c.niveau} — ${LIB_NIVEAU[c.niveau]}`} onClick={()=>c.niveau>=3?setConfirme(`${sys.id}|${c.m.composition}`):retenir(sys,c)}
+                  style={{padding:"3px 10px",borderRadius:6,fontSize:11,fontWeight:600,cursor:"pointer",border:"1px solid #d0d5dd",background:"#fff",color:c.niveau<=1?"#067647":c.niveau===2?"#b54708":"#b42318"}}>
+                  {c.m.composition} — {c.m.statut==="applicable"&&c.m.rc!=null?`${c.m.rc} dB`:"non justifiée"} · niv. {c.niveau}</button>)}
+              </div>
+              {r.candidats.filter(c=>c.m.composition&&c.m.composition!==m.composition).map(c=>confirme===`${sys.id}|${c.m.composition}`&&<div key={c.m.composition} role="alertdialog" style={{marginTop:8,padding:"10px 12px",borderRadius:8,background:"#fef2f2",border:"1px solid #fecaca"}}>
+                <div style={{fontSize:13,fontWeight:700,color:"#991b1b",marginBottom:6}}>Retenir {c.m.composition} (non conforme) ?</div>
+                {Object.keys(c.crit).filter(k=>c.crit[k].ok===false).map(k=><div key={k} style={{fontSize:12,color:"#991b1b"}}>✗ {LIB_CRIT[k]} : {c.crit[k].note}</div>)}
+                <div style={{display:"flex",gap:8,marginTop:8}}>
+                  <button onClick={()=>retenir(sys,c)} style={{...S.btnPrimary,background:"#b42318"}}>Confirmer : enregistrer comme variante non conforme</button>
+                  <button onClick={()=>setConfirme(null)} style={S.btnSecondary}>Annuler</button>
+                </div>
+              </div>)}
+            </div>}
+          </div>;
+        });
+      })()}
       <div style={{display:"flex",gap:10,marginTop:10,flexWrap:"wrap",alignItems:"center"}}>
         {allConfirmed&&<div style={{fontSize:13,color:"#059669",fontWeight:600}}>✓ Tous les éléments ont un système retenu</div>}
       </div>
@@ -4252,6 +4569,28 @@ function PageControleSolaire({projet,setProjet}){
 // calcul vent). CORRIGÉ v2.5 : les modifications manuelles faites ici sont
 // enregistrées dans le projet (presc_overrides / presc_lignes_sup) — elles ne sont
 // plus perdues en changeant de page et partent avec la sauvegarde / l'export.
+// ── Statut d'une prescription (v2.7.2) ─────────────────────────────────────
+// Le statut ne dépend jamais du seul remplissage (vitrage + RA,tr) : il reprend la
+// synthèse technique de l'élément, recalculée à chaque affichage.
+//   incomplète      : pas de vitrage, ou ni RA,tr ni mention « acoustique non justifiée » ;
+//   à recalculer    : données déterminantes modifiées depuis le choix ;
+//   variante non conforme : au moins un critère non conforme ;
+//   sous réserves   : critère non vérifiable / à confirmer, ou valeurs modifiées à la main ;
+//   validée         : tous les critères applicables conformes.
+const STATUTS_PRESC={validee:{lib:"Prescription validée",c:"#065f46",bg:"#d1fae5"},sous_reserve:{lib:"Prescription sous réserves",c:"#92400e",bg:"#fef3c7"},variante_nc:{lib:"Variante non conforme",c:"#991b1b",bg:"#fee2e2"},a_recalculer:{lib:"Prescription à recalculer",c:"#9a3412",bg:"#ffedd5"},incomplete:{lib:"Prescription incomplète",c:"#475467",bg:"#f2f4f7"}};
+function statutPrescription(ty,sy){
+  const rempli=!!(ty.vitrage&&(ty.rwctr||ty.sans_pv));
+  if(!rempli)return {statut:"incomplete",nc:[],res:[]};
+  if(ty._sup||!sy)return {statut:"sous_reserve",nc:[],res:[{label:"Ligne ajoutée à la main",note:"aucun contrôle automatique"}]};
+  const l=sy.lignes.filter(x=>x.compte);
+  const nc=l.filter(x=>x.etat==="non_conforme");
+  const res=l.filter(x=>["non_verifiable","a_confirmer"].includes(x.etat)&&x.id!=="presc");
+  const ep=sy.prescription&&sy.prescription.etat;
+  if(ep==="a_recalculer")return {statut:"a_recalculer",nc,res};
+  if(nc.length)return {statut:"variante_nc",nc,res};
+  if(res.length||ep==="a_confirmer"||ty._modifie)return {statut:"sous_reserve",nc,res};
+  return {statut:"validee",nc,res};
+}
 function PagePrescription({projet,setProjet,setPage,syntheses}){
   const prescs=projet.prescriptions||{};
   const ov=projet.presc_overrides||{};
@@ -4271,6 +4610,7 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
         controle:projet.controle_ref||"",tl:projet.controle_tl||"",fs:projet.controle_fs!=null&&projet.controle_fs!==""?String(projet.controle_fs):"",ug:projet.controle_ug||"",
         epaisseur_dtu:ve?`${ve.dtu.eRequired} mm`:(p.epaisseur_dtu||""),aev:p.aev||"",uw:p.uw||"",
         epaisseur_reelle:p.epaisseur_reelle||"",poids_m2:p.poids_m2||"",poids_vantail:p.poids_vantail||"",sans_pv:!!p.sans_pv,
+        _p:p,
       };
       const o=ov[el.id]||{};
       return {...base,...o,_sup:false,_modifie:Object.keys(o).length>0,
@@ -4298,7 +4638,7 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
       const l=(projet.elements||[]).map(e=>({e,s:syntheses&&syntheses[e.id]})).filter(x=>x.s&&["a_recalculer","a_confirmer"].includes(x.s.prescription.etat));
       const sans=(projet.elements||[]).filter(e=>!(projet.prescriptions||{})[e.id]);
       if(!l.length&&!sans.length)return null;
-      return <div className="no-print" style={{...S.card,background:"#fffaeb",border:"1px solid #fedf89",color:"#93370d",fontSize:12.5}}>
+      return <div style={{...S.card,background:"#fffaeb",border:"1px solid #fedf89",color:"#93370d",fontSize:12.5}}>
         <div style={{fontWeight:700,marginBottom:4}}>⚠ Prescription à revoir avant diffusion</div>
         {l.map(({e,s})=><div key={e.id} style={{marginTop:2}}><Etat etat={s.prescription.etat}/> <strong>{e.label}</strong> — {s.prescription.note}</div>)}
         {sans.length>0&&<div style={{marginTop:4}}>Sans système retenu : {sans.map(e=>e.label).join(", ")}.</div>}
@@ -4312,7 +4652,7 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
     </div>
     <div style={{background:"#fff",borderRadius:14,padding:"24px 32px",boxShadow:"0 4px 24px rgba(0,0,0,0.08)"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16,paddingBottom:12,borderBottom:"3px solid #1a1a2e"}}>
-        <div><div style={{fontSize:18,fontWeight:800,color:"#1a1a2e"}}>🪟 EME Façade v2.7.1</div><div style={{fontSize:11,color:"#6b7280"}}>Note de choix vitrage</div></div>
+        <div><div style={{fontSize:18,fontWeight:800,color:"#1a1a2e"}}>🪟 EME Façade v2.7.2</div><div style={{fontSize:11,color:"#6b7280"}}>Note de choix vitrage</div></div>
         <div style={{textAlign:"right",fontSize:12}}><div style={{fontWeight:700,fontSize:14,color:"#1a1a2e"}}>PRESCRIPTION VITRAGE</div><div style={{color:"#6b7280",marginTop:2}}>{new Date().toLocaleDateString("fr-FR")}</div></div>
       </div>
       <div style={{display:"grid",gridTemplateColumns:"2fr 1fr 1fr 1fr",gap:10,marginBottom:12,padding:"10px 14px",background:"#f8f9fb",borderRadius:10,border:"1px solid #e5e7eb"}}>
@@ -4334,8 +4674,14 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
           {[["AEV minimum",projet.aev_min||"—"],["Uw max",projet.uw_max?projet.uw_max+" W/m²K":"—"],["g max",projet.g_max||"—"],["TL min",projet.tl_min?projet.tl_min+"%":"—"]].map(([l,v])=><div key={l}><div style={{fontSize:10,color:"#92400e"}}>{l}</div><div style={{fontSize:12,fontWeight:700,color:"#92400e"}}>{v}</div></div>)}
         </div>
       </div>
+      <div style={{marginBottom:12,padding:"10px 14px",background:"#f8f9fb",borderRadius:10,border:"1px solid #e5e7eb",fontSize:11,color:"#344054",lineHeight:1.6}}>
+        <div style={{fontSize:10,fontWeight:700,color:"#475467",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:4}}>🧮 Hypothèses de calcul</div>
+        <div>Pays : <strong>{estPortugal(projet)?"Portugal":"France"}</strong> · Pression : <strong>{pression?`${pression} Pa`:"non vérifiable"}</strong>{pDiag.detail?` (${pDiag.detail})`:pression?" (tableau NF DTU 39 P4)":` — ${pDiag.message}`}</div>
+        <div>Hauteur du vitrage / sol : <strong>{hauteurSolProjet(projet)!=null?`${projet.hauteur_sol} m (c = ${parseFloat(String(projet.hauteur_sol).replace(",","."))<=6?"0,9":"1,0"})`:"non renseignée (c = 1,0)"}</strong> · Type de vitrage : <strong>{projet.type_vitrage||"—"}</strong> · Type de verre (ε3) : <strong>{(EPS3_TYPES[projet.type_verre]||{}).label||"—"}</strong></div>
+        <div>Date de calcul du document : <strong>{new Date().toLocaleDateString("fr-FR")}</strong> · Logiciel : <strong>EME Façade v2.7.2</strong> — outil d'aide à la prescription, non certifié : les résultats ne remplacent pas la vérification du bureau d'études.</div>
+      </div>
       <div style={{fontSize:11,fontWeight:700,color:"#374151",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:10}}>Prescriptions par élément</div>
-      {typos.map(ty=><div key={ty.id} style={{marginBottom:12,borderRadius:10,overflow:"hidden",border:"1.5px solid #e5e7eb"}}>
+      {typos.map(ty=><div key={ty.id} className="gq-presc-el" style={{marginBottom:12,borderRadius:10,overflow:"hidden",border:"1.5px solid #e5e7eb"}}>
         <div style={{background:"#1a1a2e",color:"#fff",padding:"8px 14px",display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:6}}>
           <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
             <input value={ty.label||""} onChange={e=>upd(ty,"label",e.target.value)} style={{background:"transparent",border:"none",color:"#fff",fontSize:13,fontWeight:700,width:150,outline:"none"}}/>
@@ -4360,14 +4706,30 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
           <div style={{padding:"9px 11px",background:"#eef2ff",borderRadius:8,border:"1px solid #c7d2fe"}}>
             <div style={{fontSize:10,fontWeight:700,color:"#3730a3",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:6}}>💨 DTU 39 & AEV</div>
             {[["Épaisseur min. DTU 39","epaisseur_dtu","ex : 8.5 mm"],["Épaisseur réelle vitrage","epaisseur_reelle","ex : 34.8 mm"],["Poids vitrage","poids_m2","ex : 45 kg/m²"],["Poids du vantail","poids_vantail","ex : 78 kg"],["Classement AEV","aev","ex : A4 / E9A / C3"],["Uw système","uw","ex : 1.3 W/m²K"]].map(([l,k,ph])=>champ(ty,l,k,ph))}
-            {(()=>{const rempli=!!(ty.vitrage&&(ty.rwctr||ty.sans_pv)), nc=!ty._sup&&syntheses&&syntheses[ty.id]?syntheses[ty.id].lignes.filter(l=>l.compte&&l.etat==="non_conforme"):[];
-              const ko=rempli&&nc.length>0, spv=rempli&&!ko&&!ty.rwctr;
-              return <div style={{marginTop:8,padding:"7px 9px",background:ko?"#fee2e2":spv?"#fef3c7":rempli?"#d1fae5":"#f3f4f6",borderRadius:6}}>
-              <div style={{fontSize:10,fontWeight:700,color:ko?"#991b1b":spv?"#92400e":rempli?"#065f46":"#9ca3af"}}>{ko?`⚠ Prescription remplie — ${nc.length} point${nc.length>1?"s":""} non conforme${nc.length>1?"s":""} : ${nc.map(l=>l.label).join(", ")}`:spv?"⚠ Prescription remplie — acoustique non justifiée (pas de PV)":rempli?"✓ Prescription complète":"⚠ À compléter"}</div>
-              {rempli&&<div style={{fontSize:9,color:"#374151",marginTop:2,lineHeight:1.5}}>{ty.vitrage} — {ty.rwctr?`RA,tr ${ty.rwctr}`:"acoustique non justifiée (pas de PV)"}{ty.controle?" · "+ty.controle:""}</div>}
+            {(()=>{const st=statutPrescription(ty,!ty._sup&&syntheses?syntheses[ty.id]:null), S2=STATUTS_PRESC[st.statut];
+              return <div style={{marginTop:8,padding:"7px 9px",background:S2.bg,borderRadius:6}}>
+              <div style={{fontSize:10.5,fontWeight:800,color:S2.c}}>{st.statut==="validee"?"✓ ":"⚠ "}{S2.lib}{st.nc.length?` — ${st.nc.length} non-conformité${st.nc.length>1?"s":""}`:""}{st.res.length?` — ${st.res.length} réserve${st.res.length>1?"s":""}`:""}</div>
+              {ty.vitrage&&<div style={{fontSize:9,color:"#374151",marginTop:2,lineHeight:1.5}}>{ty.vitrage} — {ty.rwctr?`RA,tr ${ty.rwctr}`:"acoustique non justifiée"}{ty.controle?" · "+ty.controle:""}</div>}
             </div>;})()}
           </div>
         </div>
+        {(()=>{
+          if(ty._sup)return null;
+          const sy=syntheses&&syntheses[ty.id]; if(!sy)return null;
+          const st=statutPrescription(ty,sy), p=ty._p||{}, j=p.justificatifs||{};
+          const modifs=Object.keys((projet.presc_overrides||{})[ty.id]||{});
+          const ok=sy.lignes.filter(l=>l.compte&&l.etat==="conforme");
+          const ligne=(l,coul,sym)=><div key={l.id} style={{color:coul}}>{sym} <strong>{l.label}</strong>{l.valeur?` — ${l.valeur}`:""}{l.note?` : ${l.note}`:""}</div>;
+          return <div className="gq-presc-detail" style={{padding:"8px 12px",borderTop:"1px solid #e5e7eb",background:"#fff",fontSize:10.5,lineHeight:1.55}}>
+            <div style={{fontWeight:800,color:STATUTS_PRESC[st.statut].c,marginBottom:3}}>Statut général : {STATUTS_PRESC[st.statut].lib}{p.statut_choix?` · choix enregistré « ${p.statut_choix==="validee"?"validé":p.statut_choix==="sous_reserve"?"sous réserve":"variante non conforme"} »`:""}{p.date_calcul?` le ${p.date_calcul.split("-").reverse().join("/")}`:""}{p.version?` (v${p.version})`:""}</div>
+            {st.nc.map(l=>ligne(l,"#991b1b","✗"))}
+            {st.res.map(l=>ligne(l,"#92400e","?"))}
+            {ok.map(l=>ligne(l,"#065f46","✓"))}
+            {(j.acoustique||(j.aev_retenus&&j.aev_retenus.length)||j.thermique)&&<div style={{marginTop:3,color:"#344054"}}><strong>Justificatifs retenus :</strong> acoustique — {j.acoustique||"—"} · AEV — {(j.aev_retenus||[]).join(" ; ")||"aucun essai applicable"}{j.thermique?` · thermique — ${j.thermique}`:""}</div>}
+            {j.aev_non_retenus&&j.aev_non_retenus.length>0&&<div style={{color:"#667085"}}><strong>Essais AEV disponibles non applicables :</strong> {j.aev_non_retenus.join(" ; ")}</div>}
+            {modifs.length>0&&<div style={{color:"#92400e"}}><strong>Modifications manuelles :</strong> {modifs.join(", ")}</div>}
+          </div>;
+        })()}
         {(ty._facade||ty._allege.protection_requise||ty._allege.inconnue||ty._rc3)&&<div style={{padding:"8px 12px",background:"#fafafa",borderTop:"1px solid #e5e7eb",display:"flex",gap:16,flexWrap:"wrap",alignItems:"center"}}>
           {ty._facade&&<div style={{display:"flex",gap:14,fontSize:11,color:"#374151",flexWrap:"wrap"}}>
             {ty._facade.mode==="personnalisee"
@@ -4405,14 +4767,14 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
       {lignesPV.length>0&&<div style={{marginTop:14,padding:"14px 18px",background:"#f0f9ff",borderRadius:10,border:"1px solid #bae6fd"}}>
         <div style={{fontSize:11,fontWeight:700,color:"#0369a1",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:10}}>📋 Procès-verbaux d'essais mobilisés</div>
         <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
-          <thead><tr style={{color:"#0369a1",textAlign:"left"}}>{["Élément","Système","Vitrage","Acoustique","Rapport PV","AEV"].map(h=><th key={h} style={{padding:"4px 8px",fontWeight:600,borderBottom:"1px solid #bae6fd"}}>{h}</th>)}</tr></thead>
+          <thead><tr style={{color:"#0369a1",textAlign:"left"}}>{["Élément","Système","Vitrage","Acoustique","Rapport PV","AEV retenus"].map(h=><th key={h} style={{padding:"4px 8px",fontWeight:600,borderBottom:"1px solid #bae6fd"}}>{h}</th>)}</tr></thead>
           <tbody>{lignesPV.map((p,i)=><tr key={i}>
             <td style={{padding:"4px 8px"}}>{p.label}</td>
             <td style={{padding:"4px 8px",fontWeight:600}}>{p.gamme}</td>
             <td style={{padding:"4px 8px",fontFamily:"monospace"}}>{p.vitrage}</td>
             <td style={{padding:"4px 8px"}}>{p.rwctr?`RA,tr ${p.rwctr}`:"non justifiée"}</td>
             <td style={{padding:"4px 8px",fontFamily:"monospace",color:"#6b7280"}}>{p.rapport}</td>
-            <td style={{padding:"4px 8px",fontSize:10}}>{p.aev||"—"}</td>
+            <td style={{padding:"4px 8px",fontSize:10}}>{p.aev||"—"}{p._p&&p._p.aev_non_retenus&&p._p.aev_non_retenus.length?<div style={{color:"#667085"}}>non applicables : {p._p.aev_non_retenus.length}</div>:null}</td>
           </tr>)}</tbody>
         </table>
       </div>}
@@ -4438,7 +4800,7 @@ function PagePrescription({projet,setProjet,setPage,syntheses}){
       </div>
 
       <div style={{marginTop:16,paddingTop:10,borderTop:"1px solid #e5e7eb",display:"flex",justifyContent:"space-between",fontSize:10,color:"#9ca3af"}}>
-        <div>EME Façade v2.7.1 — Note de choix vitrage & métré</div>
+        <div>EME Façade v2.7.2 — Note de choix vitrage & métré</div>
         <div>Généré le {new Date().toLocaleDateString("fr-FR")}{projet.redacteur?" — "+projet.redacteur:""}</div>
       </div>
     </div>
@@ -4623,7 +4985,7 @@ function PageProjets({projet,setProjet,setPage,onToast,onSauvegarde,onCharge}){
 
 // ── PAGE MÉTRÉ GLOBAL ──────────────────────────────────────────────────────
 function PageMetre({projet}){
-  const {typologies,totaux:T}=metreGlobal(projet.elements,projet.prescriptions,+projet.hauteur_sol||3);
+  const {typologies,totaux:T}=metreGlobal(projet.elements,projet.prescriptions);
   const typeOuvrantLabel=(el)=>el.type==="facade"?(el.type_ouvrant||"Fenêtre OB"):el.soustype;
   return <div>
     <div className="no-print" style={{display:"flex",gap:10,marginBottom:14,flexWrap:"wrap"}}>
@@ -4689,7 +5051,7 @@ function PageMetre({projet}){
       {T.poids_total===0&&<div style={{marginTop:14,padding:"10px 14px",background:"#fffbeb",borderRadius:8,border:"1px solid #fde68a",fontSize:12,color:"#92400e"}}>💡 Les poids s'afficheront une fois les systèmes retenus dans le comparateur (étape 3) — le métré reprend alors le poids du vitrage prescrit.</div>}
 
       <div style={{marginTop:18,paddingTop:10,borderTop:"1px solid #e5e7eb",fontSize:10,color:"#9ca3af",lineHeight:1.5}}>
-        EME Façade v2.7.1 — Métré récapitulatif par typologie · Surfaces et linéaires calculés depuis la trame déclarée · Poids estimé à partir du vitrage prescrit (densité verre 2,5 kg/m²/mm) · Valeurs indicatives à valider en phase EXE.
+        EME Façade v2.7.2 — Métré récapitulatif par typologie · Surfaces et linéaires calculés depuis la trame déclarée · Poids estimé à partir du vitrage prescrit (densité verre 2,5 kg/m²/mm) · Valeurs indicatives à valider en phase EXE.
       </div>
     </div>
   </div>;
@@ -5121,6 +5483,76 @@ function BlocPerfAnnoncees({sys,compact}){
     {note&&<div style={{fontSize:11,color:"#475569",marginTop:l.length?8:0,whiteSpace:"pre-wrap"}}><strong>Note :</strong> {note}</div>}
   </div>;
 }
+// ── Complétude documentaire de la base (v2.7.2) ────────────────────────────
+// Lecture seule : aucune donnée n'est modifiée ni supprimée. Trois catégories :
+// incomplet (donnée absente), incohérent (donnée présente mais illisible / contradictoire),
+// à vérifier (donnée à confirmer sur document : validité dépassée, PV réutilisé…).
+function auditBase(systemes){
+  const S=(systemes||[]).filter(s=>!s.certifications);
+  const ids={},refs={};
+  const lignes=S.map(s=>{
+    ids[s.id]=(ids[s.id]||0)+1;
+    (s.tests||[]).forEach(t=>{if(t.rapport){(refs[t.rapport]=refs[t.rapport]||new Set()).add(s.id);}});
+    const inc=[],coh=[],ver=[];
+    if(!(s.tests||[]).length)inc.push("aucun PV acoustique");
+    if(!(s.aev||[]).length)inc.push("aucun essai AEV");
+    if(!(s.thermique||[]).length)inc.push("aucune donnée thermique");
+    if(nombreThermique(s.epaisseur_max)==null)inc.push("feuillure maxi absente");
+    else if(!(+s.epaisseur_min>0))inc.push("feuillure mini non communiquée");
+    if(nombreThermique(s.poids_max)==null)inc.push("capacité de poids absente");
+    if(!(s.dimensions_max||[]).length&&s.famille!=="Façade")inc.push("domaine d'emploi absent");
+    const vali=String(s.validite||"").trim();
+    if(!s.essais_ce_seuls){if(!vali)inc.push("validité DTA non renseignée");else if(!/^\d{2}\/\d{2}\/\d{4}$/.test(vali))coh.push(`date de validité « ${vali} » mal formée`);else if(statutDTA(vali).statut==="expire")ver.push(`DTA expiré (${vali})`);}
+    (s.tests||[]).forEach(t=>{
+      if(!t.rapport)inc.push("PV sans référence");
+      if(!(+t.dim_L>0&&+t.dim_H>0))inc.push(`PV ${t.rapport||"?"} : dimensions d'éprouvette absentes`);
+      (t.vitrages||[]).forEach(v=>{if(!analyseComposition(v.composition))coh.push(`composition « ${v.composition} » non analysable (PV ${t.rapport||"?"})`);if(!isFinite(+v.rwctr))coh.push(`RA,tr illisible (PV ${t.rapport||"?"})`);});
+      if(!lireConfigLibelle(t.type_chassis,s).famille&&s.famille!=="Façade")ver.push(`PV ${t.rapport||"?"} : configuration « ${t.type_chassis||"—"} » sans famille identifiable`);
+    });
+    const vide=v=>/^\s*(|—|-|\/|n\.?d\.?|npd)\s*$/i.test(String(v==null?"":v));
+    const fac=s.famille==="Façade";
+    (s.aev||[]).forEach(a=>{
+      const r=a.rapport||"?";
+      if(vide(a.A))inc.push(`AEV ${r} : air non renseigné`);
+      else if(/^pass$/i.test(String(a.A).trim()))ver.push(`AEV ${r} : air « PASS » sans classe`);
+      else if(fac?!/^(A?[1-4]|AE\d*)$/i.test(String(a.A).trim()):lireClasseAir(a.A)==null)coh.push(`AEV ${r} : air « ${a.A} » ne correspond à aucune classe ${fac?"NF EN 12152":"NF EN 12207 (1 à 4)"}`);
+      if(vide(a.E))inc.push(`AEV ${r} : eau non renseignée`);
+      else if(/^pass$/i.test(String(a.E).trim()))ver.push(`AEV ${r} : eau « PASS » sans classe`);
+      else if(fac?!/^(R[4-7]|RE\s*\d+|E?\d+[AB]|E\d{3,4})$/i.test(String(a.E).trim()):!lireClassesEau(a.E).length)coh.push(`AEV ${r} : eau « ${a.E} » ne correspond à aucune classe ${fac?"NF EN 12154":"NF EN 12208"}`);
+    });
+    (s.thermique||[]).forEach(t=>{const l=lireLigneThermique(t);if(!dansPlage(l.uw,PLAGE_UW))coh.push(`ligne thermique « ${t.config} » : Uw illisible`);});
+    return {s,inc:[...new Set(inc)],coh:[...new Set(coh)],ver:[...new Set(ver)]};
+  });
+  const doublonsId=Object.keys(ids).filter(k=>ids[k]>1);
+  const pvPartages=Object.entries(refs).filter(([r,set])=>set.size>1).map(([r,set])=>`${r} : ${[...set].join(", ")}`);
+  return {lignes,doublonsId,pvPartages,total:S.length,
+    complets:lignes.filter(l=>!l.inc.length&&!l.coh.length&&!l.ver.length).length};
+}
+function BlocCompletude({db}){
+  const a=auditBase(db.systemes);
+  const [ouvert,setOuvert]=useEtatModule("base.completude",false);
+  const parMarque={};a.lignes.forEach(l=>{const m=l.s.marque;parMarque[m]=parMarque[m]||{n:0,inc:0,coh:0,ver:0,pv:0};const x=parMarque[m];x.n++;if(l.inc.length)x.inc++;if(l.coh.length)x.coh++;if(l.ver.length)x.ver++;if((l.s.tests||[]).length)x.pv++;});
+  return <div style={{...S.card,background:"#f8fafc"}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
+      <div><div style={{fontSize:14,fontWeight:700,color:"#1a1a2e"}}>Complétude documentaire de la base</div>
+        <div style={{fontSize:12,color:"#475467"}}>{a.total} systèmes · {a.complets} sans remarque · identifiants en double : {a.doublonsId.length?a.doublonsId.join(", "):"aucun"} · PV cités par plusieurs systèmes : {a.pvPartages.length}</div></div>
+      <button onClick={()=>setOuvert(!ouvert)} style={S.btnSecondary}>{ouvert?"Masquer le détail":"Voir le détail"}</button>
+    </div>
+    <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,marginTop:10}}>
+      <thead><tr style={{textAlign:"left",color:"#475467"}}>{["Marque","Systèmes","Avec PV acoustique","Données incomplètes","Données incohérentes","À vérifier sur document"].map(h=><th key={h} style={{padding:"4px 8px",borderBottom:"1px solid #e5e7eb"}}>{h}</th>)}</tr></thead>
+      <tbody>{Object.entries(parMarque).map(([m,x])=><tr key={m}><td style={{padding:"4px 8px",fontWeight:600}}>{m}</td><td style={{padding:"4px 8px"}}>{x.n}</td><td style={{padding:"4px 8px"}}>{x.pv}</td><td style={{padding:"4px 8px"}}>{x.inc}</td><td style={{padding:"4px 8px",color:x.coh?"#b42318":undefined}}>{x.coh}</td><td style={{padding:"4px 8px",color:x.ver?"#b54708":undefined}}>{x.ver}</td></tr>)}</tbody>
+    </table>
+    {ouvert&&<div style={{marginTop:10,fontSize:11.5,lineHeight:1.55}}>
+      {a.pvPartages.length>0&&<div style={{marginBottom:6,color:"#b54708"}}><strong>PV cités par plusieurs systèmes (à vérifier) :</strong> {a.pvPartages.join(" · ")}</div>}
+      {a.lignes.filter(l=>l.inc.length||l.coh.length||l.ver.length).map(l=><div key={l.s.id} style={{padding:"4px 0",borderTop:"1px solid #eef0f3"}}>
+        <strong>{l.s.marque} {l.s.nom}</strong>
+        {l.coh.length>0&&<span style={{color:"#b42318"}}> · incohérent : {l.coh.join(" ; ")}</span>}
+        {l.ver.length>0&&<span style={{color:"#b54708"}}> · à vérifier : {l.ver.join(" ; ")}</span>}
+        {l.inc.length>0&&<span style={{color:"#475467"}}> · incomplet : {l.inc.join(" ; ")}</span>}
+      </div>)}
+    </div>}
+  </div>;
+}
 function PageBase({db}){
   const normalSystems=db.systemes.filter(s=>!s.certifications);
   const marques=[...new Set(normalSystems.map(s=>s.marque))];
@@ -5128,6 +5560,7 @@ function PageBase({db}){
   const [sel,setSel]=useEtatModule("base.systeme",normalSystems[0]?.id);
   const sys=normalSystems.find(s=>s.id===sel);
   return <div>
+    <BlocCompletude db={db}/>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:10}}>
       {marques.map(m=><button key={m} onClick={()=>{setMa(m);const f=normalSystems.find(s=>s.marque===m);if(f)setSel(f.id);}} style={{padding:"6px 14px",borderRadius:8,fontSize:13,fontWeight:700,cursor:"pointer",background:ma===m?"#1a1a2e":"#f3f4f6",color:ma===m?"#fff":"#374151",border:ma===m?"2px solid #1a1a2e":"2px solid #e5e7eb"}}>{m}</button>)}
     </div>
@@ -5140,7 +5573,7 @@ function PageBase({db}){
       {sys.tests.map((test,ti)=><div key={ti} style={{marginBottom:16}}>
         <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
           <div><div style={{fontWeight:700,color:"#1a1a2e",fontSize:14}}>{test.type_chassis}</div><div style={{fontSize:12,color:"#6b7280"}}>Rapport {test.rapport} · {test.labo} {test.date} · {test.dim_L}×{test.dim_H}mm</div></div>
-          <Badge color="blue">PV certifié</Badge>
+          <Badge color="blue">PV d'essai</Badge>
         </div>
         <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
           <thead><tr style={{background:"#1a1a2e",color:"#fff"}}>{["Composition","Rw","Rw+C","Rw+Ctr"].map(h=><th key={h} style={{padding:"7px 12px",textAlign:"left",fontWeight:600}}>{h}</th>)}</tr></thead>
@@ -5148,7 +5581,7 @@ function PageBase({db}){
         </table>
       </div>)}
       {sys.aev&&sys.aev.length>0&&<div style={{marginTop:18}}>
-        <div style={{fontSize:12,fontWeight:700,color:"#374151",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:8}}>Classements AEV certifiés</div>
+        <div style={{fontSize:12,fontWeight:700,color:"#374151",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:8}}>Classements AEV (essais déclarés)</div>
         <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
           <thead><tr style={{background:"#0f3460",color:"#fff"}}>{["Châssis","Dimensions","Air","Eau","Vent","Rapport","Date"].map(h=><th key={h} style={{padding:"6px 10px",textAlign:"left",fontWeight:600}}>{h}</th>)}</tr></thead>
           <tbody>{sys.aev.map((a,ai)=><tr key={ai} style={{background:ai%2===0?"#fff":"#f0f4ff"}}><td style={{padding:"7px 10px"}}>{a.chassis}</td><td style={{padding:"7px 10px",fontFamily:"monospace"}}>{a.dims}</td><td style={{padding:"7px 10px",fontWeight:700,color:"#1e40af"}}>{a.A}</td><td style={{padding:"7px 10px",fontWeight:700,color:"#1e40af"}}>{a.E}</td><td style={{padding:"7px 10px",fontWeight:700,color:"#1e40af"}}>{a.V}</td><td style={{padding:"7px 10px",fontSize:11,color:"#6b7280",fontFamily:"monospace"}}>{a.rapport}</td><td style={{padding:"7px 10px",fontSize:11,color:"#6b7280"}}>{a.date}</td></tr>)}</tbody>
@@ -5183,7 +5616,7 @@ function formVersSysteme(f){
   const n=nombreSaisi, t=v=>String(v||"").trim();
   const sys={id:f.id||("perso_"+Date.now().toString(36)),perso:true,nom:t(f.nom),marque:t(f.marque),famille:f.famille,dta:t(f.dta),validite:t(f.validite),
     epaisseur_min:n(f.epaisseur_min),epaisseur_max:n(f.epaisseur_max),poids_max:n(f.poids_max),note:t(f.note),
-    tests:f.tests.map(x=>({rapport:t(x.rapport),type_chassis:t(x.type_chassis),dim_L:n(x.dim_L)||1230,dim_H:n(x.dim_H)||1480,labo:t(x.labo),date:t(x.date),
+    tests:f.tests.map(x=>({rapport:t(x.rapport),type_chassis:t(x.type_chassis),dim_L:n(x.dim_L),dim_H:n(x.dim_H),labo:t(x.labo),date:t(x.date),
       vitrages:x.vitrages.filter(v=>t(v.composition)&&n(v.rwctr)!=null).map(v=>({composition:t(v.composition),rw:n(v.rw),rwc:n(v.rwc),rwctr:n(v.rwctr)}))}))
       .filter(x=>x.vitrages.length>0),
     aev:f.aev.filter(a=>t(a.chassis)||t(a.V)).map(a=>({chassis:t(a.chassis),dims:t(a.dims),A:t(a.A),E:t(a.E),V:t(a.V),rapport:t(a.rapport),date:t(a.date)})),
@@ -5473,7 +5906,11 @@ function runAutotests(){
   const qA1=verifAEV(sysAEV,800,false,"A4 E9A V3",elPF2);
   ok("AEV : essai OB 1 vtl C3 non utilisé pour une porte-fenêtre 2 vtx (essai PF 2 vtx C2 / CCTP V3 → non conforme)", qA1.ok===false&&/ESSAI-B/.test(qA1.note)&&!/ESSAI-A/.test(qA1.note), qA1.note);
   const qA2=verifAEV(sysAEV,800,false,"A4 E9A V3",{type:"chassis",soustype:"Fenêtre OB",largeur:"1200",hauteur:"1400"});
-  ok("AEV : essai compatible et suffisant → conforme", qA2.ok===true&&/ESSAI-A/.test(qA2.note), qA2.note);
+  // v2.7.2 : test corrigé. L'ancienne attente (ok:true) reposait sur un essai qui ne
+  // donne que la classe de vent : l'air (A4) et l'eau (E9A) exigés n'y sont pas justifiés.
+  // Attendu désormais : vent conforme, AEV global non vérifiable ; conforme si A et E sont fournis.
+  const qA2b=verifAEV({...sysAEV,aev:[{...sysAEV.aev[0],A:"4",E:"9A"},sysAEV.aev[1]]},800,false,"A4 E9A V3",{type:"chassis",soustype:"Fenêtre OB",largeur:"1200",hauteur:"1400"});
+  ok("AEV : essai compatible suffisant au vent mais sans air ni eau → non vérifiable ; avec A4 et 9A → conforme", qA2.ok===null&&qA2.criteres.vent.ok===true&&qA2.criteres.air.ok===null&&/ESSAI-A/.test(qA2.note)&&qA2b.ok===true, qA2.note);
   const qA3=verifAEV({id:"t",famille:"Fenêtre",aev:[{chassis:"Ouvrant battant",V:"C4",rapport:"X"}]},800,false,"A4 E9A V3",elOB);
   ok("AEV : essai sans configuration identifiable → non vérifiable", qA3.ok===null, qA3.note);
   const qA4=verifAEV(sysAEV,800,false,"A4 E9A V3",{type:"chassis",soustype:"Porte-fenêtre",nb_vantaux:"1"});
@@ -5560,9 +5997,78 @@ function runAutotests(){
   ok("Portugal — pression de la note de calcul 1000 Pa ELS → 1500 Pa ; « 1 000 » refusé (pas de correction silencieuse) ; hauteur absente → non vérifiable", dN.ok&&dN.pression===1500&&!dNx.ok&&dNx.pression===null&&!dH.ok, `${dN.pression} · ${dNx.statut} · ${dH.statut}`);
   const pjFR={...defaultProjet,zone_vent:"2",cat_terrain:"II",hauteur_bat:"12"}, elE={id:1,type:"chassis",soustype:"Fenêtre OB",largeur:"1200",hauteur:"1480",ratr:"30"};
   ok("France inchangée : même pression qu'avant ; champs Portugal ignorés tant que le pays est France (empreinte identique)", diagPressionProjet(pjFR).pression===calcPression("2","II","12")&&empreintePrescription(elE,pjFR,null,null)===empreintePrescription(elE,{...pjFR,pays:undefined,pt_zone:"B",pt_terrain:"0"},null,null), `${diagPressionProjet(pjFR).pression} Pa`);
-  const s142=INITIAL_DB.systemes.find(x=>x.id==="nav_n14200"), tF=testsPertinents(s142,elE), tP=testsPertinents(s142,{...elE,soustype:"Porte"});
-  ok("PV acoustiques : une fenêtre n'est pas justifiée par le PV d'une porte (N14 200 : 3 PV fenêtre, 1 PV porte) ; feuillure sans minimum affichée « ≤ 47 »", tF.length===3&&!tF.some(t=>t.rapport==="22245")&&tP.length===1&&tP[0].rapport==="22245"&&libFeuillure(0,47)==="≤ 47"&&libFeuillure(24,50)==="24–50", `${tF.length} / ${tP.length}`);
+  // v2.7.2 : test corrigé. L'ancienne attente (3 PV pour une fenêtre) suivait la règle
+  // « porte / non porte » ; la sélection suit maintenant la configuration complète
+  // (famille, ouverture, nombre de vantaux), sans repli sur tous les PV du système.
+  const s142=INITIAL_DB.systemes.find(x=>x.id==="nav_n14200");
+  const tF2=testsPertinents(s142,{...elE,nb_vantaux:"2"}), tF1=testsPertinents(s142,elE), tP=testsPertinents(s142,{...elE,soustype:"Porte",nb_vantaux:"2"}), tP1=testsPertinents(s142,{...elE,soustype:"Porte",nb_vantaux:"1"});
+  ok("PV acoustiques : fenêtre OB 2 vtx → seul le PV fenêtre OB 2 vtx ; fenêtre 1 vtl → aucun ; porte 2 vtx → seul le PV porte ; porte 1 vtl → aucun (plus de repli) ; feuillure « ≤ 47 »", tF2.length===1&&tF2[0].rapport==="156-06-NAI"&&tF2[0].dim_L===1200&&tF1.length===0&&tP.length===1&&tP[0].rapport==="22245"&&tP1.length===0&&libFeuillure(0,47)==="≤ 47"&&libFeuillure(24,50)==="24–50", `${tF2.length} / ${tF1.length} / ${tP.length} / ${tP1.length}`);
   ok("Portugal — Uw max REH (Portaria 138-I/2021, continent) : habitation I1 2,80 · I2 2,40 · I3 2,20 ; commerce et services 3,30", PT_UW_MAX.habitacao.I1===2.8&&PT_UW_MAX.habitacao.I2===2.4&&PT_UW_MAX.habitacao.I3===2.2&&PT_UW_MAX.servicos.I2===3.3, "");
+  // ══ v2.7.2 — tests de non-régression de l'audit ══════════════════════════
+  {
+  const pj272={...defaultProjet,zone_vent:"2",cat_terrain:"II",hauteur_bat:"12",hauteur_sol:"3",type_vitrage:"isolant_2lam",type_verre:"recuit",aev_min:"A4 E9A V3"};
+  // Arrondis : même vitrage, même valeur partout (6,41 mm), comparaisons non arrondies
+  const d272=calcDTU39(2150,1350,1750,2,2,"isolant_2lam","3");
+  ok("Arrondis : 1350 × 1750, 2150 Pa, c = 0,9 → e1 × c = 6,414276… affiché 6,41 (v2.7.1 : 6,41 en synthèse et 6,42 au détail)", proche(d272.eR_requis_brut,6.414276,1e-5)&&d272.eR_requis===6.41&&evalPanneaux([{largeur:1350,hauteur:1750,type:"fixe",label:"",qte:1}],2150,{eR:6.41,eF:10,eR_brut:6.4145,eF_brut:10},pj272).detail[0].requis===6.41, `${d272.eR_requis_brut.toFixed(6)} → ${d272.eR_requis}`);
+  const evB=e=>evalPanneaux([{largeur:1350,hauteur:1750,type:"fixe",label:"",qte:1}],2150,{eR:+e.toFixed(2),eF:20,eR_brut:e,eF_brut:20},pj272).resistance_ok;
+  ok("Arrondis aux limites : eR 6,4145 ≥ 6,414276 → conforme (v2.7.1 : 6,41 < 6,42 → non conforme) ; eR 6,4142 → non conforme", evB(6.4145)===true&&evB(6.4142)===false&&evB(d272.eR_requis_brut)===true, `${evB(6.4145)} / ${evB(6.4142)}`);
+  ok("Hauteur vitrage / sol absente → c = 1,0 (plus de 3 m supposés en silence)", calcDTU39(2150,1350,1750,2,2,"isolant_2lam",hauteurSolProjet({...pj272,hauteur_sol:""})).c===1&&calcDTU39(2150,1350,1750,2,2,"isolant_2lam",hauteurSolProjet(pj272)).c===0.9, "");
+  // Poids : surface non arrondie, limites juste en dessous / égale / au-dessus
+  const elFa={type:"facade",soustype:"Façade rideau FWS",largeur:"8100",hauteur:"3500",trame:"1350",haut_panneau:"1750",nb_ouvrants:"0"};
+  const pw=cap=>verifVitrage("10/10/44.2",8100,3500,{id:"tp",famille:"Façade",epaisseur_min:24,epaisseur_max:60,poids_max:cap},elFa,pj272);
+  ok("Poids : 1350 × 1750 × 45 kg/m² = 106,3125 kg ; capacité 106,25 → non conforme (v2.7.1 : 106,2 kg conforme) ; 106,3125 → conforme ; 106,4 → conforme", proche(pw(106.25).poids_brut,106.3125,1e-9)&&pw(106.25).poids_ok===false&&pw(106.3125).poids_ok===true&&pw(106.4).poids_ok===true&&pw(106.25).poids_vantail===106.3, `${pw(106.25).poids_brut} kg`);
+  const sysCh={id:"tc",famille:"Fenêtre",epaisseur_min:20,epaisseur_max:60,poids_max:130};
+  const elCh={type:"chassis",soustype:"Fenêtre OB",largeur:"1200",hauteur:"1480",nb_vantaux:"1"};
+  const pc1=verifVitrage("10/16/44.2",1200,1480,sysCh,elCh,pj272), pc2=verifVitrage("10/16/44.2",1200,1480,sysCh,{...elCh,poids_profiles:"25"},pj272), pc3=verifVitrage("10/16/44.2",1200,1480,sysCh,{...elCh,poids_profiles:"90"},pj272);
+  ok("Poids châssis : vitrage seul ≤ capacité sans poids des profilés → non vérifiable ; avec 25 kg de profilés → conforme ; avec 90 kg → non conforme", pc1.poids_ok===null&&pc1.poids_vitrage_ok===true&&pc2.poids_ok===true&&pc3.poids_ok===false, `${pc1.poids_note} | ${pc3.poids_note}`);
+  // AEV : air, eau, vent séparés
+  const sA=a=>({id:"ta",famille:"Fenêtre",aev:[{chassis:"Fenêtre OB 1 vtl",V:"C4",rapport:"R1",...a}]});
+  const elOB1={type:"chassis",soustype:"Fenêtre OB",nb_vantaux:"1",largeur:"1200",hauteur:"1400"};
+  const q1=verifAEV(sA({A:"2",E:"9A"}),1000,false,"A4 E9A V3",elOB1), q2=verifAEV(sA({A:"4",E:"E750"}),1000,false,"A4 E9A V3",elOB1), q3=verifAEV(sA({A:"4",E:"7B"}),1000,false,"A4 E9A V3",elOB1), q4=verifAEV(sA({}),1000,false,"",elOB1);
+  ok("AEV : air A2 < A4 → non conforme ; eau E750 ≥ 9A → conforme ; eau méthode B (7B) / exigence 9A → non vérifiable ; exigences absentes → air et eau sans objet", q1.ok===false&&q1.criteres.air.ok===false&&q2.ok===true&&q3.criteres.eau.ok===null&&q3.ok===null&&q4.criteres.air.ok===undefined&&q4.criteres.eau.ok===undefined, `${q1.note} | ${q3.criteres.eau.note}`);
+  ok("AEV façade : exigence fenêtre « A4 E9A » non comparée automatiquement au classement façade → non vérifiable, vent seul démontré", (()=>{const r=verifAEV({id:"tf",famille:"Façade",aev:[{chassis:"Façade rideau",A:"A4",E:"RE1200",V:"2400",rapport:"F1"}]},2150,true,"A4 E9A V3",{type:"facade",soustype:"Façade rideau FWS"});return r.ok===null&&r.criteres.vent.ok===true&&r.criteres.air.ok===null;})(), "");
+  // Acoustique : PV applicables, absence de PV, système sans PV
+  const fws=INITIAL_DB.systemes.find(x=>x.id==="fws50"), elDemo={...elFa,nb_ouvrants:"3",type_ouvrant:"Fenêtre OB",haut_panneau:"",ratr:"38"};
+  const selF=selectionPV(fws,elDemo);
+  ok("PV façade FWS 50 : PV d'ouvrant seul écartés ; PV de parties fixes retenus avec réserve « 3 ouvrants non couverts »", selF.applicables.length>=2&&selF.applicables.every(x=>/3 ouvrant/.test(x.reserve))&&selF.indicatifs.every(x=>/ouvrant seul/.test(x.motif)), selF.applicables.map(x=>x.test.rapport).join(", "));
+  const evPorte=evalSysteme(INITIAL_DB.systemes.find(x=>x.id==="aws60"),{type:"chassis",soustype:"Porte",nb_vantaux:"1",largeur:"1000",hauteur:"2200",ratr:"30"},pj272);
+  ok("Acoustique : porte sur un système n'ayant que des PV de fenêtre → aucun PV substitué, acoustique non justifiée (valeur indicative seulement)", evPorte.best.crit.acoustique.ok===null&&evPorte.best.m.statut==="indicatif"&&evPorte.pvApplicables.length===0, evPorte.best.crit.acoustique.note);
+  const evSans=evalSysteme(INITIAL_DB.systemes.find(x=>x.id==="nav_n19300"),{...elCh,ratr:"30"},pj272);
+  ok("Système sans PV acoustique : évalué (plus exclu), acoustique non justifiée, jamais « conforme » ni niveau 1", evSans.best.m.statut==="sans_pv"&&evSans.best.crit.acoustique.ok===null&&evSans.niveau>=2, `niveau ${evSans.niveau}`);
+  ok("Correction de surface : ≤ 1,5 × → −1 dB ; 2,5 × → −3 dB ; au-delà de 2,5 × ou surface d'essai absente → non extrapolé", correctionSurface(1.8,1.2).corr===-1&&correctionSurface(3.0,1.2).corr===-3&&correctionSurface(3.1,1.2).corr===null&&correctionSurface(1.8,0).corr===null, "");
+  // Composition non reconnue, dimension absente, géométrie estimée, panneaux personnalisés
+  const wic=INITIAL_DB.systemes.find(x=>x.id==="wic_wictec50");
+  ok("Composition non reconnue (« 8 LSG/18/10 ») : non analysée, feuillure / résistance non vérifiables (jamais conformes)", verifVitrage("8 LSG/18/10",8100,3500,wic,elFa,pj272)===null&&(()=>{const e=evalSysteme(wic,{...elFa,ratr:"38"},pj272,{compo:"8 LSG/18/10"});return e.best.crit.feuillure.ok===null&&e.best.crit.resistance.ok===null;})(), "");
+  const evDim=evalSysteme(INITIAL_DB.systemes.find(x=>x.id==="aws75ii"),{type:"chassis",soustype:"Fenêtre OB",nb_vantaux:"1",largeur:"",hauteur:"",ratr:"30"},pj272);
+  ok("Dimension absente : aucune dimension fictive (1230 × 1480) — résistance, flèche et acoustique non vérifiables", evDim.best.crit.resistance.ok===null&&evDim.best.crit.fleche.ok===null&&evDim.best.crit.acoustique.ok===null, evDim.best.crit.resistance.note);
+  const vEst=verifVitrage("10/10/44.2",8100,3500,fws,{...elFa,haut_panneau:""},pj272);
+  ok("Géométrie estimée (hauteur de panneau non saisie) : signalée, jamais validée dans le comparateur", vEst.geometrie_estimee===true&&evalSysteme(fws,{...elFa,haut_panneau:"",ratr:"38"},pj272,{compo:"10/10/44.2"}).best.crit.resistance.ok===null&&verifVitrage("10/10/44.2",8100,3500,fws,elFa,pj272).geometrie_estimee===false, "");
+  const pPerso=panneauxCalcul({type:"facade",largeur:"3000",hauteur:"3000",mode_trame:"personnalisee",panneaux:[{largeur:"1500",hauteur:"1500",qte:"4"}]});
+  ok("Panneaux personnalisés : utilisés tels que saisis, non estimés", pPerso.length===1&&pPerso[0].largeur===1500&&!pPerso[0].estime&&pPerso[0].qte===4, "");
+  // Allège
+  const caI=controleAllege({type:"chassis",allege_inconnue:true,allege_h:""},"44.2/16/44.2"), caOk=controleAllege({type:"chassis",allege_h:"500"},"6/16/44.2"), caKo=controleAllege({type:"chassis",allege_h:"500"},"44.2/16/6");
+  ok("Allège : inconnue → non vérifiable ; feuilleté intérieur ≥ 44.2 → « à confirmer » (classement 1B1 et pose à justifier), jamais conforme ; feuilleté extérieur seulement → non conforme", caI.ok===null&&caI.etat==="non_verifiable"&&caOk.ok===null&&caOk.etat==="a_confirmer"&&caKo.ok===false, caOk.note);
+  // Thermique et solaire
+  ok("Thermique absente au catalogue : non vérifiable ; Uw max non précisé : sans objet", evalSysteme({...sysCh,thermique:[]},{...elCh,ratr:"30"},{...pj272,uw_max:"1.4",controle_ug:"1.1"}).best.crit.thermique.ok===null&&evalSysteme(sysCh,{...elCh,ratr:"30"},{...pj272,uw_max:""}).best.crit.thermique.ok===undefined, "");
+  const so1=controleSolaire({},{g_max:"0.36",tl_min:"50",controle_fs:"0.40",controle_tl:"55%"}), so2=controleSolaire({},{g_max:"0.36",tl_min:"50",controle_fs:"0.33",controle_tl:"45 %"}), so3=controleSolaire({},{g_max:"0.36",tl_min:""}), so4=controleSolaire({g_max_el:"0.45"},{g_max:"0.36",controle_fs:"0.40"});
+  ok("Solaire : g 0,40 > 0,36 → non conforme ; TL 45 % < 50 % → non conforme ; valeur du vitrage inconnue → non vérifiable ; exigence de l'élément (0,45) prioritaire sur le projet", so1.ok===false&&so1.g.ok===false&&so2.ok===false&&so2.tl.ok===false&&so3.ok===null&&so4.ok===true, `${so1.note} | ${so4.note}`);
+  // DTA, pays, exigences, prescriptions
+  const fy65=INITIAL_DB.systemes.find(x=>x.id==="tec_fy65");
+  const dtaExp=statutDTA(fy65.validite).statut==="expire";
+  ok("DTA expiré : non conforme en France (critère critique, niveau 4) ; sans objet au Portugal", !dtaExp||(evalSysteme(fy65,{...elCh,ratr:"30"},pj272).best.crit.dta.ok===false&&evalSysteme(fy65,{...elCh,ratr:"30"},pj272).niveau===4&&evalSysteme(fy65,{...elCh,ratr:"30"},{...pj272,pays:"PT",pt_zone:"A",pt_terrain:"III"}).best.crit.dta.ok===undefined), fy65.validite);
+  const empFR=empreintePrescription(elCh,pj272,sysCh,null);
+  ok("Empreintes : passer au Portugal, changer l'AEV exigée ou le g max invalide la prescription ; repasser en France sans champ Portugal la retrouve", empreintePrescription(elCh,{...pj272,pays:"PT",pt_zone:"A",pt_terrain:"III"},sysCh,null)!==empFR&&empreintePrescription(elCh,{...pj272,aev_min:"A4 E9A C4"},sysCh,null)!==empFR&&empreintePrescription(elCh,{...pj272,g_max:"0.30"},sysCh,null)!==empFR&&empreintePrescription(elCh,{...pj272,pays:undefined},sysCh,null)===empFR&&empreintePrescription(JSON.parse(JSON.stringify(elCh)),JSON.parse(JSON.stringify(pj272)),sysCh,null)===empFR, "");
+  const syMock={lignes:[{id:"a",compte:true,etat:"conforme"},{id:"b",compte:true,etat:"non_verifiable"}],prescription:{etat:"a_jour"}};
+  ok("Statut de prescription : vitrage + RA,tr renseignés ne suffisent pas — réserve → « sous réserves » ; modification manuelle → « sous réserves » ; non-conformité → « variante non conforme » ; ancien format sans statut lisible", statutPrescription({vitrage:"6/16/44.2",rwctr:"34 dB"},syMock).statut==="sous_reserve"&&statutPrescription({vitrage:"6/16/44.2",rwctr:"34 dB",_modifie:true},{...syMock,lignes:[syMock.lignes[0]]}).statut==="sous_reserve"&&statutPrescription({vitrage:"6/16/44.2",rwctr:"34 dB"},{...syMock,lignes:[{id:"c",compte:true,etat:"non_conforme"}]}).statut==="variante_nc"&&statutPrescription({vitrage:"6/16/44.2",rwctr:"34 dB"},{...syMock,lignes:[syMock.lignes[0]]}).statut==="validee"&&statutPrescription({vitrage:"",rwctr:""},syMock).statut==="incomplete", "");
+  // Classement : un système justifié passe devant un système sans justificatifs
+  const mk=(id,ac,rc)=>({sys:{id},niveau:niveauSolution({a:{ok:ac},b:{ok:true}}),n:compterCriteres({a:{ok:ac},b:{ok:true}}),best:{rangAc:ac===true?0:2,m:{rc}}});
+  const tri=trierEvaluations([mk("sansPV",null,null),mk("justifie",true,40)]);
+  ok("Classement : solution entièrement justifiée avant solution sans justificatif ; incompatibilité vitrage = niveau 3, incompatibilité système = niveau 4", tri[0].sys.id==="justifie"&&niveauSolution({feuillure:{ok:false},aev:{ok:true}})===3&&niveauSolution({aev:{ok:false}})===4&&niveauSolution({aev:{ok:null}})===2, tri.map(x=>x.sys.id).join(" > "));
+  // Base : 80 systèmes conservés, données d'essai intactes
+  const SB=INITIAL_DB.systemes, cpt=k=>SB.reduce((a,s)=>a+((s[k]||[]).length),0), parM=m=>SB.filter(s=>s.marque===m).length;
+  ok("Base : 80 systèmes (Schüco 22, Reynaers 9, Wicona 1, Technal 8, Cortizo 14, Jansen 6, Navarra 20), 60 PV, 283 essais AEV, 375 lignes thermiques, identifiants uniques", SB.length===80&&parM("Schüco")===22&&parM("Reynaers")===9&&parM("Wicona")===1&&parM("Technal")===8&&parM("Cortizo")===14&&parM("Jansen")===6&&parM("Navarra")===20&&cpt("tests")===60&&cpt("aev")===283&&cpt("thermique")===375&&new Set(SB.map(s=>s.id)).size===80, `${SB.length} systèmes`);
+  ok("Complétude de la base : audit en lecture seule, sans doublon d'identifiant", (()=>{const a=auditBase(SB);return a.total===SB.filter(s=>!s.certifications).length&&a.doublonsId.length===0&&SB.length===80;})(), "");
+  }
   // Traverses et châssis (ajout 25/11/2026)
   const c44=analyseComposition("4/16/4"), rT=traversesCompatibles("REY_CW50",1100,1.35,1.75,1.75,c44?c44.poids_m2:0,100,"en13116"), recT=rT.find(x=>x.calc.ok);
   const iXT=inertieRequise(1100,1.35,1.35,"en13116"), iYT=iyRequiseTraverse(1.35,1.75,20,100);
@@ -5632,8 +6138,8 @@ function Icone({n,taille=16,trait=1.7,style}){
 // ── États d'affichage ─────────────────────────────────────────────────────
 // conforme / non_conforme / non_verifiable / a_recalculer / a_confirmer
 // (+ info, a_jour : informations neutres, jamais comptées comme conformité)
-const LIB_ETAT={conforme:"Conforme",non_conforme:"Non conforme",non_verifiable:"Non vérifiable",a_recalculer:"À recalculer",a_confirmer:"À confirmer",info:"Information",a_jour:"Données inchangées",absente:"Aucun système retenu"};
-const CLS_ETAT={conforme:"st-ok",non_conforme:"st-ko",non_verifiable:"st-nv",a_recalculer:"st-rc",a_confirmer:"st-rc",info:"st-in",a_jour:"st-in",absente:"st-nv"};
+const LIB_ETAT={conforme:"Conforme",non_conforme:"Non conforme",non_verifiable:"Non vérifiable",a_recalculer:"À recalculer",a_confirmer:"À confirmer",info:"Information",a_jour:"Données inchangées",absente:"Aucun système retenu",sans_objet:"Sans objet"};
+const CLS_ETAT={conforme:"st-ok",non_conforme:"st-ko",non_verifiable:"st-nv",a_recalculer:"st-rc",a_confirmer:"st-rc",info:"st-in",a_jour:"st-in",absente:"st-nv",sans_objet:"st-in"};
 const etatDe=ok=>ok===true?"conforme":ok===false?"non_conforme":"non_verifiable";
 const RANG_ETAT={non_conforme:4,a_recalculer:3,a_confirmer:2,non_verifiable:1,conforme:0};
 // État global : « conforme » uniquement si TOUS les contrôles comptés sont conformes.
@@ -5688,7 +6194,11 @@ function empreintePrescription(el,projet,sys,choix){
 // Empreinte d'une analyse du comparateur (résultats affichés) : élément + projet + base.
 function empreinteBase(db){return hachage(JSON.stringify(canoniser((db&&db.systemes)||[])||[]));}
 function empreinteAnalyse(el,projet,empDB){
-  return "v27a:"+hachage(JSON.stringify(canoniser({version:1,...donneesDeterminantes(el,projet),base:empDB})||{}));
+  // v2.7.2 : le g et la TL du vitrage (Contrôle solaire) entrent dans le verdict du
+  // comparateur → un changement rend l'analyse obsolète. Ils restent hors de l'empreinte
+  // des prescriptions (le choix système + vitrage n'en dépend pas ; la synthèse relit
+  // ces valeurs à chaque affichage), pour ne pas invalider les prescriptions existantes.
+  return "v272a:"+hachage(JSON.stringify(canoniser({version:1,...donneesDeterminantes(el,projet),solaire:{fs:projet&&projet.controle_fs,tl:projet&&projet.controle_tl},base:empDB})||{}));
 }
 function systemeRetenu(pr,db){
   if(!pr)return null;
@@ -5740,32 +6250,44 @@ function syntheseElement(el,projet,db){
     v=verifVitrage(pr.vitrage,+el.largeur,+el.hauteur,sys,el,projet);
     if(!v)ajoute("meca","Vitrage — résistance / flèche","non_verifiable",pr.vitrage,"composition non analysable automatiquement");
     else{
-      const e=combinerEtats([etatDe(v.resistance_ok),etatDe(v.fleche_verre_ok)]);
-      const req=v.dtu_verre?` — requis eR ≥ ${(v.dtu_verre.e1*v.dtu_verre.c).toFixed(2)} mm, eF ≥ ${v.dtu_verre.eF_requis} mm`:"";
-      ajoute("meca","Vitrage — résistance / flèche",e,pr.vitrage,`eR ${v.eR_reel!=null?v.eR_reel:"—"} mm · eF ${v.eF_reel!=null?v.eF_reel:"—"} mm${req}`);
+      let e=combinerEtats([etatDe(v.resistance_ok),etatDe(v.fleche_verre_ok)]);
+      const req=v.dtu_verre?` — requis eR ≥ ${v.dtu_verre.eR_requis} mm, eF ≥ ${v.dtu_verre.eF_requis} mm`:"";
+      // v2.7.2 : géométrie estimée → jamais une validation définitive
+      const hyp=[v.geometrie_estimee?"géométrie estimée (entraxe / hauteur de panneau), à confirmer":"",v.hauteur_sol_absente?"hauteur du vitrage / sol non renseignée : c = 1,0":""].filter(Boolean).join(" · ");
+      if(e==="conforme"&&v.geometrie_estimee)e="a_confirmer";
+      ajoute("meca","Vitrage — résistance / flèche",e,pr.vitrage,`eR ${v.eR_reel!=null?v.eR_reel:"—"} mm · eF ${v.eF_reel!=null?v.eF_reel:"—"} mm${req}${hyp?` — ${hyp}`:""}`);
     }
   }
   if(v||(geo.ok&&geo.complet)){
     const vv=v||verifVitrage(pr.vitrage,+el.largeur,+el.hauteur,sys,el,projet);
-    if(vv)ajoute("poids","Vitrage — poids / feuillure",combinerEtats([etatDe(vv.poids_ok),etatDe(vv.feuillure_ok)]),`${vv.epaisseur_totale} mm · ${vv.poids_vantail} kg`,`feuillure ${libFeuillure(vv.feuillure_min,vv.feuillure_max)} mm · ${vv.controle_ferrure===false?"fixe : pas de limite ferrure":`max ${vv.isFacade?"appui":"ferrure"} ${vv.poids_max?vv.poids_max+" kg":"non renseigné"}`}`);
+    if(vv)ajoute("poids","Vitrage — poids / feuillure",combinerEtats([...(vv.controle_ferrure===false?[]:[etatDe(vv.poids_ok)]),etatDe(vv.feuillure_ok)]),`${vv.epaisseur_totale} mm · vitrage ${vv.poids_vantail} kg`,`feuillure ${vv.feuillure_max!=null?libFeuillure(vv.feuillure_min,vv.feuillure_max)+" mm":"non renseignée"} · ${vv.controle_ferrure===false?"fixe : pas de limite de ferrure":(vv.poids_note||"poids non vérifié")}`);
     else ajoute("poids","Vitrage — poids / feuillure","non_verifiable",pr.vitrage,"composition non analysable automatiquement");
   }else ajoute("poids","Vitrage — poids / feuillure","non_verifiable","—",!geo.ok?"géométrie incohérente":"dimensions non saisies");
   const aev=verifAEV(sys,dp.pression,iF,projet.aev_min,el);
-  ajoute("aev","AEV / vent du système",etatDe(aev.ok),"",aev.note);
+  ajoute("aev","AEV (air, eau, vent)",etatDe(aev.ok),(aev.essais||[]).length?`${aev.essais.length} essai(s) retenu(s)`:"",aev.note);
   const vd=verifDimensions(sys,+el.largeur,+el.hauteur,el);
   ajoute("dim","Domaine d'emploi",vd.statut==="ok"?"conforme":vd.statut==="hors"?"non_conforme":"non_verifiable","",vd.texte||"pas de domaine d'emploi exploitable pour cet élément");
-  if(!String(projet.uw_max==null?"":projet.uw_max).trim())ajoute("th","Thermique Uw","non_verifiable","","Uw max non précisé au CCTP");
+  if(!String(projet.uw_max==null?"":projet.uw_max).trim())ajoute("th","Thermique Uw","sans_objet","","Uw max non précisé au CCTP — sans objet",false);
   else{const th=verifThermique(sys,el,projet);ajoute("th","Thermique Uw",etatDe(th.ok),th.cfg?`Uw ${th.cfg.uw}`:"",th.court||th.note);}
   // Acoustique : valeur enregistrée au moment du choix (PV d'essai) — dépend de l'empreinte
-  const rc=parseInt(pr.rwctr), ratr=parseInt(el.ratr);
+  // v2.7.2 : lecture décimale (parseInt tronquait « 36,5 » en 36)
+  const rc=nombreThermique(String(pr.rwctr==null?"":pr.rwctr).replace(/\s*dB\s*$/i,"")), ratr=lireNombreTexte(el.ratr);
   if(ep.etat==="a_recalculer"||ep.etat==="a_confirmer")ajoute("acou","Acoustique RA,tr",ep.etat,pr.rwctr||"—",`valeur du choix (PV ${pr.rapport||"—"}) — ${ep.note}`);
-  else if(pr.sans_pv)ajoute("acou","Acoustique RA,tr","non_verifiable","—","système retenu sans PV acoustique pour ce vitrage (vérificateur libre) — acoustique non justifiée");
+  else if(pr.sans_pv)ajoute("acou","Acoustique RA,tr","non_verifiable","—",pr.acoustique_note||"système retenu sans PV acoustique applicable pour ce vitrage — acoustique non justifiée");
   else if(pr.serie_depuis)ajoute("acou","Acoustique RA,tr","a_confirmer",pr.rwctr||"—",`repris de « ${pr.serie_depuis} » (série) : correction de surface non recalculée pour cet élément`);
-  else if(!isFinite(rc)||!isFinite(ratr))ajoute("acou","Acoustique RA,tr","non_verifiable",pr.rwctr||"—","valeur ou exigence illisible");
+  else if(ratr==null&&!String(el.ratr==null?"":el.ratr).trim())ajoute("acou","Acoustique RA,tr","sans_objet",pr.rwctr||"—","RA,tr requis non renseigné — sans objet",false);
+  else if(rc==null||ratr==null)ajoute("acou","Acoustique RA,tr","non_verifiable",pr.rwctr||"—","valeur ou exigence illisible");
+  // v2.7.2 : le PV enregistré (y compris par une version antérieure) est revérifié contre
+  // la sélection actuelle des PV : non applicable → non vérifiable ; réserve → à confirmer.
+  else if(pr.rapport&&(()=>{const sl=selectionPV(sys,el);const ap=sl.applicables.find(x=>x.test.rapport===pr.rapport),ind=sl.indicatifs.find(x=>x.test.rapport===pr.rapport);
+    if(!ap&&ind){ajoute("acou","Acoustique RA,tr","non_verifiable",pr.rwctr||"—",`PV ${pr.rapport} non applicable à cet élément : ${ind.motif}`);return true;}
+    if(ap&&ap.reserve&&rc>=ratr){ajoute("acou","Acoustique RA,tr","a_confirmer",`${rc} dB`,`exigence ≥ ${ratr} dB · PV ${pr.rapport} — ${ap.reserve}`);return true;}
+    return false;})()){}
   else ajoute("acou","Acoustique RA,tr",rc>=ratr?"conforme":"non_conforme",`${rc} dB`,`exigence ≥ ${ratr} dB · PV ${pr.rapport||"—"}${pr.correction&&pr.correction!=="0 dB"?` · correction ${pr.correction}`:""}`);
-  const va=verifAllege(el);
-  if(va.inconnue)ajoute("allege","Sécurité allège","non_verifiable","",va.detail);
-  else if(va.protection_requise&&!el.allege_opaque){const fa=verifFeuilleteAllege(pr.vitrage);ajoute("allege","Sécurité allège",etatDe(fa.ok),"",fa.texte);}
+  // v2.7.2 : composition compatible → « à confirmer » (classement 1B1 et pose à justifier) ;
+  // allège opaque exigée → panneau à justifier ; allège inconnue → non vérifiable.
+  {const ca=controleAllege(el,pr.vitrage);if(ca.etat!=="sans_objet")ajoute("allege","Sécurité allège",ca.etat,"",ca.note);}
+  {const so=controleSolaire(el,projet);if(so.ok!==undefined)ajoute("solaire","Solaire g / TL",etatDe(so.ok),"",so.note);}
   const dta=statutDTA(sys.validite);
   if(estPortugal(projet))ajoute("dta","Validité DTA","info","non requis","Portugal : marquage CE, pas de DTA",false);
   else ajoute("dta","Validité DTA",dta.statut==="expire"?"non_conforme":dta.statut==="inconnu"?"non_verifiable":"conforme","",dta.texte);
@@ -5823,7 +6345,7 @@ function SelecteurElement({elements,actif,onSelect,syntheses}){
 // ── Bandeau de synthèse de l'élément actif ────────────────────────────────
 function BarreSynthese({el,sy,ouvert,setOuvert}){
   if(!el||!sy)return null;
-  const court={geo:"Géométrie",vent:"Vent",meca:"Vitrage DTU 39",poids:"Poids / feuillure",aev:"AEV",dim:"Domaine",th:"Uw",acou:"RA,tr",allege:"Allège",dta:"DTA",presc:"Prescription"};
+  const court={geo:"Géométrie",vent:"Vent",meca:"Vitrage DTU 39",poids:"Poids / feuillure",aev:"AEV",dim:"Domaine",th:"Uw",acou:"RA,tr",allege:"Allège",solaire:"Solaire",dta:"DTA",presc:"Prescription"};
   return <section className="gq-synth no-print" aria-label="Synthèse technique de l'élément actif">
     <div className="gq-synth-h">
       <span style={{fontSize:11,fontWeight:700,letterSpacing:".06em",textTransform:"uppercase",color:"var(--txt3)"}}>Synthèse</span>
@@ -6005,7 +6527,7 @@ function BarreLaterale({page,aller,min,setMin,nbEl,nbSys}){
   return <aside className={"gq-sb no-print"+(min?" min":"")}>
     <div className="gq-brand">
       <div className="gq-logo"><Icone n="logo" taille={16} trait={2}/></div>
-      <div className="gq-brand-txt"><div className="gq-brand-t">EME Façade</div><div className="gq-brand-s">v2.7.1 · vitrages & façades</div></div>
+      <div className="gq-brand-txt"><div className="gq-brand-t">EME Façade</div><div className="gq-brand-s">v2.7.2 · vitrages & façades</div></div>
     </div>
     <nav className="gq-sb-nav" aria-label="Navigation principale">
       {ESPACES.map(es=><div key={es.titre}>
