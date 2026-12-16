@@ -225,12 +225,15 @@
     .gq-step.e-renseignee .n { background:var(--accent-bg); color:var(--accent); border-color:#c5d8f6; }
     .gq-step.e-a_revoir .n { background:var(--warn-bg); color:var(--warn); border-color:var(--warn-bd); } .gq-step.e-a_revoir .e { color:var(--warn); }
     .gq-step.e-en_cours .e { color:var(--info); }
+    .gq-pays { margin-right:4px; } .gq-pays button { padding:5px 9px; }
+    @media (max-width:1100px) { .gq-pays button { font-size:0; padding:5px 7px; } .gq-pays button::first-letter { font-size:13px; } }
     .gq-grp-b { display:flex; width:100%; background:none; border:0; cursor:pointer; text-align:left; }
     .gq-grp-b:hover { color:#9fb0c8; filter:none; }
     @media (max-width:1360px) { .gq-3z { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .gq-zr { grid-column:1 / -1; position:static; } .gq-step .e { display:none; } }
     @media (max-width:1100px) { .gq-home, .gq-outils { grid-template-columns:1fr 1fr; } .gq-kpis.k5 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     @media (max-width:820px) { .gq-3z, .gq-home, .gq-outils, .gq-f3 { grid-template-columns:1fr; } .gq-step .l { display:none; } }
     @media print { .gq-rapide .gq-3z { grid-template-columns:1fr 1fr; } .gq-zr { position:static; grid-column:1 / -1; } .gq-actions, .gq-tests { display:none !important; } }
+
 
     /* Liste des éléments */
     .gq-els { width: 244px; flex: 0 0 244px; position: sticky; top: 72px; max-height: calc(100vh - 90px); display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
@@ -303,6 +306,17 @@
       input, select, textarea { border: none !important; background: transparent !important; }
       input::placeholder, textarea::placeholder { color: transparent !important; }
     }
+  
+    /* v2.8.0 — états lisibles : vert conforme, rouge non conforme, orange à justifier, gris sans objet */
+    .st-nv { --c:#b54708; --b:#fffaeb; --d:#fec84b; } .st-rc { --c:#b54708; --b:#fff4e5; --d:#f79009; } .st-in { --c:#475467; --b:#f2f4f7; --d:#d0d5dd; }
+    .st-ok { --c:#067647; --b:#dcfae6; --d:#47cd89; } .st-ko { --c:#b42318; --b:#fee4e2; --d:#f97066; }
+    .gq-dot { width:15px !important; height:15px !important; min-width:15px; border-radius:50%; display:inline-flex !important; align-items:center; justify-content:center; color:#fff; font-size:9.5px; font-weight:800; line-height:1; flex:0 0 15px; font-style:normal; }
+    .gq-dot.st-ok { background:#12b76a; } .gq-dot.st-ko { background:#f04438; } .gq-dot.st-rc { background:#f79009; } .gq-dot.st-nv { background:#f5a524; } .gq-dot.st-in { background:#98a2b3; }
+    .gq-chip { font-weight:650; }
+    .gq-rl { grid-template-columns:16px minmax(0,1fr) auto; }
+    .gq-conseil { font-size:11.5px; margin-top:2px; padding-left:18px; color:#1f5fbf; }
+    .gq-conseil::before { content:"→ "; font-weight:700; }
+    .gq-alt { margin-top:8px; padding:8px 10px; border-radius:8px; background:#eff8ff; border:1px solid #b2ddff; font-size:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   </style>
 </head>
 <body>
@@ -1140,7 +1154,20 @@ function verifAEV(sys,pression,isFacade,aev_min,el){
   }
   const ce=configElement(el,sys), libEl=libConfigElement(ce);
   const ev=lignes.map(x=>({...x,ecart:ecartConfig(ce,x.cl,"aev")}));
-  const compat=ev.filter(x=>!x.ecart);
+  let compat=ev.filter(x=>!x.ecart), extension=false;
+  // v2.8.0 — EXTENSION validée par Daniel (16/12/2026) : une fenêtre N vantaux sans essai propre peut
+  // s'appuyer sur un essai de PORTE-FENÊTRE N vantaux du même système, de dimensions supérieures ou
+  // égales (largeur ET hauteur), même ouverture ou ouverture non précisée, sans variante (PMR, seuil…)
+  // ni partie fixe. Résultat toujours « à confirmer » (jamais conforme ni non conforme) : à faire
+  // confirmer par le DTA ou le fabricant.
+  if(!compat.length&&ce.famille==="fenetre"&&ce.nb>=2){
+    const dimsEl=[valeurSaisie(el.largeur),valeurSaisie(el.hauteur)];
+    const ext=ev.filter(x=>{const cl=x.cl;if(cl.famille!=="porte-fenetre"||cl.variante||cl.fixe||!cl.nbs.includes(ce.nb))return false;
+      if(ce.ouverture&&cl.ouv.size&&!cl.ouv.has(ce.ouverture))return false;
+      const m=String(x.a.dims||"").match(/(\d{3,5})\s*[x×*]\s*(\d{3,5})/);
+      return !!m&&typeof dimsEl[0]==="number"&&typeof dimsEl[1]==="number"&&+m[1]>=dimsEl[0]&&+m[2]>=dimsEl[1];});
+    if(ext.length){compat=ext;extension=true;}
+  }
   const refs=compat.map(x=>refEssaiAEV(x.a));
   if(!compat.length){
     const variantes=ev.filter(x=>/^variante/.test(x.ecart)&&ecartConfig(ce,{...x.cl,variante:null},"aev")===null);
@@ -1159,8 +1186,14 @@ function verifAEV(sys,pression,isFacade,aev_min,el){
     :cs.every(c=>c>=req)?{ok:true,note:`essai ${lib} / ${reqLib} — ${rx}`}
     :cs.every(c=>c<req)?{ok:false,note:`essai ${lib} / ${reqLib} — ${rx}`}
     :{ok:null,note:`essais compatibles divergents (${lib}) / ${reqLib} — à confirmer avec le fabricant : ${rx}`};
-  const criteres={...criteresAirEau(compat,aev_min,false),vent};
-  const nonRet=ev.filter(x=>x.ecart).map(x=>`${refEssaiAEV(x.a)} (${x.ecart})`);
+  let criteres={...criteresAirEau(compat,aev_min,false),vent};
+  const nonRet=ev.filter(x=>x.ecart&&!compat.includes(x)).map(x=>`${refEssaiAEV(x.a)} (${x.ecart})`);
+  if(extension){
+    const mention=`extension d'un essai de porte-fenêtre ${ce.nb} vantaux de dimensions supérieures — à confirmer (DTA ou fabricant)`;
+    const c2={};Object.keys(criteres).forEach(k=>{const c=criteres[k];c2[k]=c&&c.ok!==undefined?{ok:null,etat:"a_confirmer",note:`${c.note} (extension)`}:c;});
+    criteres=c2;
+    return {ok:null,etat:"a_confirmer",extension:true,max:vent.ok===false?cmax:cmin,note:`Aucun essai sur ${libEl} — ${mention} : ${noteAEV(criteres)}`,essais:refs,criteres,essais_non_retenus:nonRet};
+  }
   return {ok:combinerAEV(criteres),max:vent.ok===false?cmax:cmin,note:noteAEV(criteres),essais:refs,criteres,essais_non_retenus:nonRet};
 }
 
@@ -4391,7 +4424,7 @@ function evalSysteme(sys,el,projet,opts){
   const cTh=!uwTxt?{ok:undefined,note:"Uw max non précisé — sans objet"}:{ok:th.ok,note:th.court||th.note};
   const cSol=(()=>{const s=controleSolaire(el,projet);return {ok:s.ok,note:s.note};})();
   const aev=verifAEV(sys,pression,el.type==="facade",projet.aev_min,el);
-  const cAev={ok:aev.ok,note:aev.note,aev};
+  const cAev={ok:aev.ok,note:aev.note,aev,...(aev.extension?{etat:"a_confirmer"}:{})};
   const vd=verifDimensions(sys,+el.largeur,+el.hauteur,el);
   const domaineSansObjet=el.type==="facade"||el.chassis_compose||el.soustype==="Fenêtre fixe";
   const cDim=domaineSansObjet&&vd.statut==="aucune"?{ok:undefined,note:"domaine d'emploi des châssis ouvrants : sans objet pour cet élément"}
@@ -4676,8 +4709,16 @@ function PageComparateur({db,projet,setProjet,setPage,elActif,setElActif,analyse
             <div style={{fontSize:11.5,marginTop:6,color:n.nonConformes?"#b42318":n.nonVerifiables?"#475467":"#067647",fontWeight:600}}>
               {n.conformes} conforme{n.conformes>1?"s":""} · {n.nonConformes} non conforme{n.nonConformes>1?"s":""} · {n.nonVerifiables} non vérifiable{n.nonVerifiables>1?"s":""} · {n.sansObjet} sans objet
             </div>
-            {ko.map(k=><div key={k} style={{fontSize:11.5,color:"#b42318",marginTop:3}}>✗ {LIB_CRIT[k]} : {crit[k].note}</div>)}
-            {nv.map(k=><div key={k} style={{fontSize:11.5,color:crit[k].etat==="a_confirmer"?"#b54708":"#475467",marginTop:3}}>{crit[k].etat==="a_confirmer"?"⚠":"?"} {LIB_CRIT[k]} : {crit[k].note}</div>)}
+            {ko.map(k=><div key={k} style={{marginTop:4}}><div style={{fontSize:11.5,color:"#b42318",fontWeight:600}}>✗ {LIB_CRIT[k]} : {crit[k].note}</div>{conseilCritere(k,crit[k])&&<div className="gq-conseil">{conseilCritere(k,crit[k])}</div>}</div>)}
+            {nv.map(k=><div key={k} style={{marginTop:4}}><div style={{fontSize:11.5,color:"#b54708"}}>? {LIB_CRIT[k]} : {crit[k].note}</div>{conseilCritere(k,crit[k])&&<div className="gq-conseil">{conseilCritere(k,crit[k])}</div>}</div>)}
+            {/* v2.8.0 — alternative : meilleure solution de la même typologie avec un meilleur niveau */}
+            {niv>=3&&!isRetenu&&(()=>{const autres=(results||[]).filter(x=>x.best&&x.best.m.composition);const memeSys=r.candidats.filter(c=>c.m.composition&&c.niveau<niv).sort((a,b)=>a.niveau-b.niveau)[0];
+              const autreSys=autres.filter(x=>x.sys.id!==sys.id&&x.best.niveau<niv).sort((a,b)=>a.best.niveau-b.best.niveau||b.best.n.conformes-a.best.n.conformes)[0];
+              if(!memeSys&&!autreSys)return <div className="gq-alt">Aucune alternative de meilleur niveau dans la base pour cette typologie : lever les points ci-dessus ou modifier les hypothèses (dimensions, exigences).</div>;
+              return <div className="gq-alt"><strong>Alternative :</strong>
+                {memeSys&&<span>même système avec <span style={{fontFamily:"monospace"}}>{memeSys.m.composition}</span> (niveau {memeSys.niveau}) <button className="gq-btn2" onClick={()=>retenir(sys,memeSys)}>{memeSys.niveau===1?"Retenir":"Retenir sous réserve"}</button></span>}
+                {autreSys&&<span>{memeSys?" · ou ":""}{autreSys.sys.marque} {autreSys.sys.nom} avec <span style={{fontFamily:"monospace"}}>{autreSys.best.m.composition}</span> (niveau {autreSys.best.niveau}) <button className="gq-btn2" onClick={()=>{setOuvert&&setOuvert(autreSys.sys.id);setMode(autreSys.best.niveau===1?"strict":"technique");}}>Voir</button></span>}
+              </div>;})()}
             <details style={{marginTop:6}}>
               <summary style={{fontSize:12,fontWeight:600,color:"#1f5fbf",padding:"4px 0"}}>▸ Justificatifs et détail des contrôles</summary>
               <div style={{fontSize:11.5,color:"#344054",lineHeight:1.6}}>
@@ -6377,6 +6418,11 @@ function runAutotests(){
    ok("Prescription partagée (comparateur, vue tableau, série) : même contenu qu'en v2.7.2, statut issu du recalcul, version 2.8.0", pr.sysId===sysCh.id&&pr.vitrage==="10/16/44.2"&&pr.version==="2.8.0"&&!!pr._empreinte&&["validee","sous_reserve","variante_nc"].includes(pr.statut_choix), pr.statut_choix);
    const rq=resultatsRapide({...TEST_VIDE,largeur:"1200",hauteur:"1480",pression_directe:"1350",pression_nature:"elu",compo:"10/16/44.2"},{systemes:INITIAL_DB.systemes});
    ok("Vérification rapide sans fabricant : résistance et flèche calculées, feuillure / ferrure signalées comme données à fournir", rq.lignes.some(l=>l.id==="res"&&l.etat==="conforme")&&rq.lignes.some(l=>l.id==="fl")&&rq.manque.some(m=>/système/.test(m))&&!rq.lignes.some(l=>l.id==="feuil"), rq.manque.join(" · "));}
+  {const s75=INITIAL_DB.systemes.find(x=>x.marque==="Schüco"&&x.nom==="AWS 75 BD"), s75ii=INITIAL_DB.systemes.find(x=>x.marque==="Schüco"&&x.nom==="AWS 75.II");
+   const e2={id:1,label:"F01",type:"chassis",soustype:"Fenêtre OF",largeur:"1200",hauteur:"1600",nb_vantaux:"2"};
+   const a=verifAEV(s75,1350,false,"A4 E9A V3",e2), b=verifAEV(s75,1350,false,"A4 E9A V3",{...e2,largeur:"1800",hauteur:"2400"}), c=verifAEV(s75ii,1350,false,"A4 E9A V3",{...e2,nb_vantaux:"1",largeur:"1200",hauteur:"1500"});
+   ok("AEV (v2.8.0) : fenêtre 2 vantaux 1200×1600 sans essai propre → essai porte-fenêtre 2 vantaux plus grand du même système, toujours « à confirmer » ; plus grande que l'essai → aucun ; 1 vantail inchangé", a.extension===true&&a.ok===null&&a.etat==="a_confirmer"&&a.essais.some(x=>/BEB1\.D\.5030-1/.test(x))&&!a.essais.some(x=>/PMR|fixe/i.test(x))&&Object.values(a.criteres).every(x=>x.ok!==true&&x.ok!==false)&&!b.extension&&!(b.essais||[]).length&&!c.extension, a.note.slice(0,160));
+   ok("Conseils : action proposée pour un critère non vérifiable ou non conforme, rien pour un critère conforme", /g et la TL/.test(conseilCritere("solaire",{ok:null,note:"valeur du vitrage non renseignée"}))&&/poids des profilés/.test(conseilCritere("poids",{ok:null,note:"poids des profilés et accessoires non saisi"}))&&conseilCritere("acoustique",{ok:true,note:""})===null, "");}
   // NF DTU 39 P4 / FD DTU 39 P5 — vérification sur le texte de la norme (16/12/2026)
   {const g1=calcDTU39(15750,1200,900,2,2,"simple_lamine",null);
    ok("DTU 39 P4 exemple G.1 : e1 = 13,0 mm et α = 1,1857 (ligne l/L = 0,7 retenue pour 0,75, côté défavorable)", proche(g1.e1,13.04,0.01)&&g1.alpha===1.1857, `e1 ${g1.e1} · α ${g1.alpha}`);
@@ -6497,9 +6543,11 @@ function combinerEtats(etats){
   return l.reduce((a,b)=>RANG_ETAT[b]>RANG_ETAT[a]?b:a,"conforme");
 }
 function Etat({etat,children,titre}){
-  return <span className={"gq-chip "+(CLS_ETAT[etat]||"st-nv")} title={titre||LIB_ETAT[etat]}><span className={"gq-dot "+(CLS_ETAT[etat]||"st-nv")}></span>{children||LIB_ETAT[etat]||etat}</span>;
+  return <span className={"gq-chip "+(CLS_ETAT[etat]||"st-nv")} title={titre||LIB_ETAT[etat]}><Pastille etat={etat} titre={titre}/>{children||LIB_ETAT[etat]||etat}</span>;
 }
-function Pastille({etat,titre}){return <span className={"gq-dot "+(CLS_ETAT[etat]||"st-nv")} title={titre||LIB_ETAT[etat]} aria-label={LIB_ETAT[etat]}></span>;}
+// v2.8.0 : pastille avec symbole (✓ conforme, ✗ non conforme, ? à justifier, – sans objet)
+const GLYPHE_ETAT={"st-ok":"✓","st-ko":"✗","st-rc":"!","st-nv":"?","st-in":"–"};
+function Pastille({etat,titre}){const c=CLS_ETAT[etat]||"st-nv";return <span className={"gq-dot "+c} title={titre||LIB_ETAT[etat]} aria-label={LIB_ETAT[etat]}>{GLYPHE_ETAT[c]}</span>;}
 
 // ── Empreinte des données déterminantes (v2.7) ────────────────────────────
 // Représentation canonique et déterministe : clés triées, valeurs vides/false
@@ -7047,6 +7095,16 @@ function ResumeElement({el,projet}){
     ["RA,tr exigé",String(el.ratr||"").trim()?`${el.ratr} dB`:"aucun"],["Allège",String(el.allege_h||"").trim()===""?"non renseignée (0 m)":`${el.allege_h} mm${el.allege_opaque?" · opaque":""}`]];
   return <dl className="gq-resume">{lignes.map(([k,v])=><React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>;
 }
+// Conseil pour une ligne de synthèse (mêmes textes que le comparateur)
+const CLE_CRIT_SYNTH={acou:"acoustique",aev:"aev",allege:"allege",dim:"domaine",dta:"dta",poids:"poids",solaire:"solaire",th:"thermique",meca:"resistance"};
+function conseilLigne(l){
+  if(!["non_conforme","non_verifiable","a_confirmer","a_recalculer"].includes(l.etat))return null;
+  if(l.id==="geo")return l.etat==="non_conforme"?"Corriger les dimensions (largeur, hauteur, trame).":"Saisir la largeur et la hauteur.";
+  if(l.id==="vent")return "Compléter la pression de vent (Projet & exigences, bloc B).";
+  if(l.id==="presc")return l.etat==="a_recalculer"?"Données modifiées : relancer « Choisir et vérifier » et retenir à nouveau.":"Choisir un système dans « Choisir et vérifier ».";
+  const k=CLE_CRIT_SYNTH[l.id];
+  return k?conseilCritere(k,{ok:l.etat==="non_conforme"?false:null,note:l.note}):null;
+}
 // ── Panneau de résultats de l'élément (synthèse du moteur, détail dépliable) ──
 function PanneauResultats({el,sy,onComparer}){
   if(!el||!sy)return null;
@@ -7055,7 +7113,7 @@ function PanneauResultats({el,sy,onComparer}){
     <div className="gq-res-l">
       {sy.lignes.map(l=><details key={l.id} className="gq-res-i">
         <summary><Pastille etat={l.etat}/><span className="t">{l.label}</span><span className="v">{l.etat==="info"?l.valeur:LIB_ETAT[l.etat]}</span></summary>
-        <div className="d">{l.valeur&&l.etat!=="info"?<strong>{l.valeur} — </strong>:null}{l.note||"—"}</div>
+        <div className="d">{l.valeur&&l.etat!=="info"?<strong>{l.valeur} — </strong>:null}{l.note||"—"}{(()=>{const c=conseilLigne(l);return c?<div className="gq-conseil" style={{paddingLeft:0}}>{c}</div>:null;})()}</div>
       </details>)}
     </div>
     {onComparer&&<button className="gq-btn1" style={{width:"100%",marginTop:8}} onClick={onComparer}>Choisir un système pour {el.label}</button>}
@@ -7285,6 +7343,25 @@ function construirePrescription(projet,e,sys,cand,statut,serie){
   };
 }
 const statutDeNiveau=n=>n===1?"validee":n===2?"sous_reserve":"variante_nc";
+// v2.8.0 — action concrète pour lever une réserve ou corriger une non-conformité (texte d'aide,
+// aucune valeur technique ajoutée). k = clé du critère, c = résultat du moteur.
+function conseilCritere(k,c){
+  if(!c||c.ok===true||c.ok===undefined)return null;
+  const n=String(c.note||""), ko=c.ok===false;
+  switch(k){
+    case "solaire": return /non renseign/i.test(n)?"Saisir le g et la TL du vitrage (fiche de l'élément, section « Solaire et poids », ou page Contrôle solaire).":/hors plage|ambigu|illisible/i.test(n)?"Corriger la valeur saisie (g entre 0 et 1, TL en %).":"Choisir un vitrage de contrôle solaire qui respecte g max et TL min (page Contrôle solaire).";
+    case "aev": return /extension/i.test(n)?"Faire confirmer par le DTA ou le fabricant que l'essai de porte-fenêtre couvre cette fenêtre.":/Pas d'essai|Aucun essai/i.test(n)?"Demander au fabricant un essai AEV ou l'extrait du DTA couvrant cette configuration, ou choisir une configuration testée (nombre de vantaux, ouverture).":ko?"Classement insuffisant : choisir un système dont l'essai atteint la classe exigée, ou vérifier l'exigence AEV et la pression du projet.":"Vérifier l'exigence AEV du CCTP et les essais du fabricant.";
+    case "poids": return /non saisi|non justifi/i.test(n)?"Saisir le poids des profilés du vantail (fiche de l'élément) pour justifier la ferrure.":ko?"Vantail trop lourd : composition plus légère si le DTA 39 le permet, ou système / ferrure de capacité supérieure.":"Vérifier la capacité de ferrure auprès du fabricant.";
+    case "acoustique": return ko?"RA,tr insuffisant : prendre une composition avec PV plus performant (voir « Autres compositions ») ou un autre système.":/non applicable|indicatif|aucun PV|sans PV|non justifi/i.test(n)?"Demander le PV acoustique de cette configuration au fabricant, ou retenir une composition qui en a un.":"Vérifier le PV acoustique (surface, configuration).";
+    case "thermique": return ko?"Uw trop élevé : vitrage plus isolant (Ug), intercalaire warm-edge ou système plus performant.":"Vérifier l'Uw aux dimensions réelles avec la fiche thermique du fabricant.";
+    case "feuillure": return ko?"Vitrage hors feuillure : composition plus mince (si l'épaisseur DTU 39 le permet) ou système à feuillure plus large.":"Feuillure du système non renseignée : consulter la fiche du fabricant.";
+    case "resistance": case "fleche": return ko?"Augmenter l'épaisseur du vitrage (voir eR / eF requis) ou réduire la portée.":/estim/i.test(n)?"Renseigner la trame et la hauteur de panneau pour un calcul sur la géométrie réelle.":"Compléter la composition, les dimensions et la pression.";
+    case "domaine": return ko?"Dimensions hors domaine d'emploi : réduire les dimensions, ajouter un meneau, ou choisir un système au domaine plus grand.":"Domaine d'emploi du fabricant à vérifier pour cette configuration.";
+    case "dta": return ko?"DTA absent ou expiré : demander le DTA à jour ou une ATEx.":"Vérifier la validité du DTA.";
+    case "allege": return ko?"Ajouter un composant feuilleté de sécurité 1B1 (ex. 44.2 côté vide), FD DTU 39 P5.":"Fournir le classement 1B1 du feuilleté et vérifier la prise en feuillure ≥ 15 mm (FD DTU 39 P5).";
+    default: return null;
+  }
+}
 // Enregistrement : une nouvelle retenue efface les corrections manuelles des champs du comparateur
 function enregistrerPrescriptions(p,liste){
   const ov={...(p.presc_overrides||{})};
@@ -7692,7 +7769,7 @@ function PageProjetExigences({projet,setProjet,aller,chargerDemo}){
       {titre("A","Identification du projet","Nom, pays, localisation, phase — les informations administratives ne bloquent aucun calcul.")}
       <div className="gq-f3">
         <div><label style={S.label}>Nom du projet</label><input value={projet.nom||""} onChange={e=>upd("nom",e.target.value)} placeholder="ex. Résidence Les Acacias" style={S.input}/></div>
-        <div><label style={S.label}>Pays</label><select value={pt?"PT":"FR"} onChange={e=>upd("pays",e.target.value==="PT"?"PT":undefined)} style={S.input}><option value="FR">France</option><option value="PT">Portugal</option></select></div>
+        <div><label style={S.label}>Pays du projet</label><div className="gq-seg" style={{display:"flex"}}><button style={{flex:1}} className={!pt?"on":""} onClick={()=>upd("pays",undefined)}>🇫🇷 France</button><button style={{flex:1}} className={pt?"on":""} onClick={()=>upd("pays","PT")}>🇵🇹 Portugal</button></div></div>
         <div><label style={S.label}>Localisation</label><input value={projet.localisation||""} onChange={e=>upd("localisation",e.target.value)} placeholder="ex. Lyon 7e (69)" style={S.input}/></div>
       </div>
       <div className="gq-f3" style={{marginTop:10}}>
@@ -7857,9 +7934,14 @@ function PastilleSauvegarde({sauvegarde,onClick}){
   const h=sauvegarde.etat==="enregistre"&&sauvegarde.quand?" "+new Date(sauvegarde.quand).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}):"";
   return <button className={"gq-save "+m[0]} onClick={onClick} title={sauvegarde.etat==="echec"?sauvegarde.erreur:"Ouvrir « Mes projets »"} aria-live="polite"><span className="d"></span>{m[1]}{h}</button>;
 }
-function BarreHaute({projet,page,aller,sauvegarde,action,etapesFaites,pageEtude}){
+function BarreHaute({projet,setProjet,page,aller,sauvegarde,action,etapesFaites,pageEtude}){
+  const pt=estPortugal(projet);
   return <header className={"gq-top no-print"+(action?" act":"")}>
     <div className="gq-top-p"><div className="gq-top-n" title={projet.nom}>{projet.nom||"Projet sans nom"}</div><div className="gq-top-s">{projet.phase||"Phase non précisée"}{(projet.elements||[]).length?` · ${projet.elements.length} élément${projet.elements.length>1?"s":""}`:""}</div></div>
+    {setProjet&&<div className="gq-seg gq-pays" role="group" aria-label="Pays du projet" title="Pays du projet : règles de vent, thermique et DTA">
+      <button className={!pt?"on":""} onClick={()=>setProjet(p=>({...p,pays:undefined}))} aria-pressed={!pt}>🇫🇷 France</button>
+      <button className={pt?"on":""} onClick={()=>setProjet(p=>({...p,pays:"PT"}))} aria-pressed={pt}>🇵🇹 Portugal</button>
+    </div>}
     {pageEtude===false?<div className="gq-parcours"></div>:<div className="gq-parcours" aria-label="Parcours de travail">
       {PARCOURS.map((st,i)=><React.Fragment key={st.n}>
         <button className={"gq-step"+(st.pages.includes(page)?" on":"")+" e-"+etapesFaites[st.n]} onClick={()=>aller(st.page)} title={`${st.n}. ${st.label} — ${LIB_ETAPE[etapesFaites[st.n]]}`}>
@@ -7980,7 +8062,7 @@ function App(){
   <div className="gq-app">
     <BarreLaterale page={page} aller={aller} min={sbMin} setMin={setSbMin} nbEl={els.length} nbSys={db.systemes.length}/>
     <div className="gq-main">
-      <BarreHaute projet={projet} page={page} aller={aller} sauvegarde={sauv} action={ACTIONS[page]||null} etapesFaites={etapes} pageEtude={pageEtude}/>
+      <BarreHaute projet={projet} setProjet={setProjet} page={page} aller={aller} sauvegarde={sauv} action={ACTIONS[page]||null} etapesFaites={etapes} pageEtude={pageEtude}/>
       <div className={"gq-ws"+(large?" wide":"")+(page==="comparateur"?" cmp":"")}>
         {avecListe&&<ListeElements elements={els} syntheses={syntheses} actif={elActif} onSelect={id=>setElActifId(id)} onAjouter={ouvrirChoixTypo} prescs={prescs} filtre={filtreEl} setFiltre={setFiltreEl}/>}
         <main className={"gq-content"+(large?" wide":"")}>
